@@ -2226,7 +2226,7 @@ function pickerHtml(){
   const chip=(on,label,fn,extra='')=>`<button class="chip ${on?'dept':''}" style="${on?'background:var(--blue)':''}" onclick="${fn}">${on?'✓ ':''}${esc(label)}${extra}</button>`;
   return `
     <div class="field" style="margin-top:12px"><label>When works for you? <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:600">Tick any that work, or none and the tutor picks.</span></label>
-      ${SLOT_GROUPS.filter(g=>SESSION_SLOTS.some(x=>x.group===g && slotShown(x))).map(g=>`<div class="tiny" style="margin:6px 0 4px;font-weight:800">${g}${g==='After school'?' <span style="font-weight:600">· one hour, off campus</span>':g==='Study hall'?' <span style="font-weight:600">· only when you both have one</span>':''}</div>
+      ${SLOT_GROUPS.filter(g=>SESSION_SLOTS.some(x=>x.group===g && slotShown(x))).map(g=>`<div class="tiny" style="margin:6px 0 4px;font-weight:800">${g}${g==='After school'?' <span style="font-weight:600">· one hour, off campus</span>':g==='Study hall'?' <span style="font-weight:600">· only when you both have one</span>':g==='8th period'?' <span style="font-weight:600">· when you both have Resource or no class</span>':''}</div>
         <div class="chips">${SESSION_SLOTS.filter(x=>x.group===g && slotShown(x)).map(x=>{ const r=pickerFree(x.label); return chip(pick.times.has(x.label), x.label, `pickToggle('times','${x.label}')`, r===null?'':r?'':' <span style="color:#c23b5e">busy</span>'); }).join('')}</div>`).join('')}
     </div>
     <div class="field" style="margin-bottom:0"><label>Where? <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:600">${chosen.length ? 'Tick any.' : 'Pick a time first, or leave it to the tutor.'}</span></label>
@@ -2285,9 +2285,14 @@ function freeAt(userId, dateKey, timeLabel){
   const min=slotMin(timeLabel); if(min===null || !dateKey) return { free:true };
   const blocks=blocksOn(userId, dateKey);
   const hit = b => min>=b.start_min && min<b.end_min;
-  const cls=classesOn(userId, dateKey).find(hit);
+  // 8th period (2:45–3:30) works when the person has Resource or no class then.
+  // It has its own rule, so the class and study-hall checks don't apply.
+  const sl=slotByLabel(timeLabel), wd=parseYmd(dateKey).getDay();
+  const eighth = sl && sl.group==='8th period' && wd>=1 && wd<=5;
+  if(eighth && !eighthOpen(userId)) return { free:false, inClass:true, why: eighthOf(userId)==='Class' ? 'in class 8th period' : 'no Resource or free 8th period' };
+  const cls=eighth ? null : classesOn(userId, dateKey).find(hit);
   if(cls) return { free:false, inClass:true, why:'in class then ('+cls.note.slice(CLASS_NOTE.length)+', '+minLabel(cls.start_min)+'–'+minLabel(cls.end_min)+')' };
-  const sd=schoolDay(userId, dateKey, min);
+  const sd=eighth ? { inDay:false } : schoolDay(userId, dateKey, min);
   if(sd.inDay && !sd.study) return { free:false, inClass:true, why: sd.period ? 'no study hall period '+sd.period : 'school day, no study hall then' };
   const busy=blocks.find(b=>b.kind==='unavailable' && hit(b));
   if(busy) return { free:false, why: busy.start_min===0&&busy.end_min===1440 ? 'unavailable that day' : 'unavailable '+minLabel(busy.start_min)+'–'+minLabel(busy.end_min) };
@@ -2391,14 +2396,19 @@ function schoolDay(userId, dateKey, min){
 }
 // My study hall periods, so request forms only offer those.
 const myStudyPeriods = () => { const p=myPlan(); return new Set(Object.entries((p&&p.periods)||{}).filter(([,v])=>v===STUDY).map(([k])=>+k)); };
-const slotShown = x => x.group!=='Study hall' || myStudyPeriods().has(x.period);
+// 8th period: Resource, No class (gone home) or Class. Only the first two can tutor.
+const RESOURCE='Resource', NO_CLASS='No class', EIGHTH_OPEN=[RESOURCE, NO_CLASS];
+const eighthOf = userId => ((planOf(userId)||{}).eighth) || '';
+const eighthOpen = userId => EIGHTH_OPEN.includes(eighthOf(userId));
+const eighthSlot = () => SESSION_SLOTS.find(x=>x.group==='8th period') || { start:885, end:930 };
+const slotShown = x => x.group==='8th period' ? !!(A.user && eighthOpen(A.user.id)) : x.group!=='Study hall' || myStudyPeriods().has(x.period);
 // The draft is { periods:{ '1':'Algebra 2', '2':'Study hall', … }, lunch:'B lunch' }.
 // Someone with an older, typed schedule gets each period matched by time, and
 // the class kept when the name they typed is a real class.
 function scheduleDraft(){
   const plan=myPlan();
-  if(plan && plan.periods) return { periods:{ ...plan.periods }, lunch:plan.lunch||'' };
-  const out={ periods:{}, lunch:'' }, old=mySchedule();
+  if(plan && plan.periods) return { periods:{ ...plan.periods }, lunch:plan.lunch||'', eighth:plan.eighth||'' };
+  const out={ periods:{}, lunch:'', eighth:'' }, old=mySchedule();
   bell().periods.forEach(([n,a,b])=>{
     const hit=old.find(o=>o.start<b && o.end>a);
     out.periods[n] = hit ? (ALL_COURSES.includes(hit.name) ? hit.name : '') : (old.length ? STUDY : '');
@@ -2429,6 +2439,15 @@ function scheduleEditorHtml(d){
       ${isPE(v) ? `<div style="flex-basis:100%;display:flex;align-items:center;gap:6px;padding-left:78px"><span class="tiny" style="font-weight:800">${v===PE1?'Day 2':'Day 1'}:</span>
         <select aria-label="Period ${n} on the other day" onchange="if(this.value==='__more'){ S.schedDraft.full=S.schedDraft.full||{}; S.schedDraft.full['${n}b']=true; render(); return; } S.schedDraft.periods['${n}b']=this.value; render()">${opts(o, n+'b').replace(/<option value="PE[^>]*>[^<]*<\/option>/g,'').replace(/<option value="Physical Education"[^>]*>[^<]*<\/option>/,'').replace('<option value="" selected>Pick a class…</option>','').replace('<option value="">Pick a class…</option>','')}</select></div>` : ''}
     </div>`; }).join('')}
+    ${(()=>{ const e=eighthSlot(), v=d.eighth||''; return `<div class="periodrow ${EIGHTH_OPEN.includes(v)?'study':''}">
+      <span class="pn">Period 8</span><span class="pt">${minLabel(e.start)} – ${minLabel(e.end)}</span>
+      <select aria-label="Period 8" onchange="S.schedDraft.eighth=this.value; render()">
+        <option value="" ${!v?'selected':''}>Pick one…</option>
+        <option value="${RESOURCE}" ${v===RESOURCE?'selected':''}>📘 Resource</option>
+        <option value="${NO_CLASS}" ${v===NO_CLASS?'selected':''}>🚪 No class</option>
+        <option value="Class" ${v==='Class'?'selected':''}>📚 I have a class</option>
+      </select></div>`; })()}
+    <div class="tiny" style="margin-top:6px">With <b>Resource</b> or <b>No class</b> 8th period, you can tutor or be tutored ${minLabel(eighthSlot().start).replace(/ PM$/,'')}–${minLabel(eighthSlot().end)} with someone who has one of those too.</div>
     ${peSplits() ? '<div class="tiny" style="margin-top:6px">Have PE every other day? Pick <b>PE · Day 1</b> or <b>PE · Day 2</b>, then what you have that period on the other day.</div>' : ''}
     <div style="margin-top:14px"><div style="font-weight:800;font-size:14px;margin-bottom:6px">Which lunch do you have?</div>
       <div class="chips">${B.lunches.map(([name,a,b])=>`<button class="chip ${d.lunch===name?'dept':''}" style="${d.lunch===name?'background:var(--blue)':''}" onclick="S.schedDraft.lunch='${esc(name)}'; render()">${esc(name)} <span style="opacity:.75;font-weight:600">· ${minLabel(a)}–${minLabel(b)}</span></button>`).join('')}</div></div>
@@ -2438,6 +2457,7 @@ function scheduleProblem(d){
   const miss=bell().periods.find(([n])=>!d.periods[n]);
   if(miss) return 'Pick a class or Study hall for Period '+miss[0]+'.';
   if(!d.lunch) return 'Pick which lunch you have.';
+  if(!d.eighth) return 'Pick what you have 8th period: Resource, No class, or a class.';
   return '';
 }
 // Class periods minus the lunch window, so lunch stays bookable even when it
@@ -2452,6 +2472,7 @@ function classSpans(d){
     const nm = isPE(c) ? c+' / '+(c===PE1?'Day 2: ':'Day 1: ')+(d.periods[n+'b']||STUDY) : c;
     parts.filter(([x,y])=>y>x).forEach(([x,y])=>out.push({ start:x, end:y, name:'Period '+n+' · '+nm }));
   });
+  if(d.eighth==='Class'){ const e=eighthSlot(); out.push({ start:e.start, end:e.end, name:'Period 8 · class' }); }
   return out;
 }
 async function saveSchedule(d){
@@ -2460,7 +2481,7 @@ async function saveSchedule(d){
   const rows=[];
   classSpans(d).forEach(p=>{ for(let wd=1; wd<=5; wd++) rows.push({ user_id:me, kind:'unavailable', recurring:true, weekday:wd, start_min:p.start, end_min:p.end, note:CLASS_NOTE+p.name }); });
   // The picks themselves: Sunday 12:00–12:01 AM, never a tutoring time.
-  rows.push({ user_id:me, kind:'unavailable', recurring:true, weekday:0, start_min:0, end_min:1, note:PLAN_NOTE+JSON.stringify({ periods:d.periods, lunch:d.lunch }) });
+  rows.push({ user_id:me, kind:'unavailable', recurring:true, weekday:0, start_min:0, end_min:1, note:PLAN_NOTE+JSON.stringify({ periods:d.periods, lunch:d.lunch, eighth:d.eighth||'' }) });
   await sbFetch('/rest/v1/sl_availability', { method:'POST', headers:{ Prefer:'return=minimal' }, body:JSON.stringify(rows) });
 }
 function renderClassSchedule(c){
@@ -2482,6 +2503,7 @@ function scheduleSummaryHtml(){
   const plan=myPlan(), B=bell();
   if(plan && plan.periods) return B.periods.map(([n,a,b])=>{ const v=isPE(plan.periods[n]) ? plan.periods[n]+' · '+(plan.periods[n]===PE1?'Day 2: ':'Day 1: ')+(plan.periods[n+'b']||STUDY) : (plan.periods[n]||'—');
       return `<div class="row" style="margin-bottom:6px"><span class="tiny" style="width:66px;font-weight:800">Period ${n}</span><span style="font-weight:700;font-size:14px;${v===STUDY?'color:#2e9b6a':''}">${esc(v)}</span><span class="tiny" style="margin-left:auto">${minLabel(a)} – ${minLabel(b)}</span></div>`; }).join('')
+    + (()=>{ const e=eighthSlot(), v=plan.eighth; return `<div class="row" style="margin-bottom:6px"><span class="tiny" style="width:66px;font-weight:800">Period 8</span><span style="font-weight:700;font-size:14px;${EIGHTH_OPEN.includes(v)?'color:#2e9b6a':''}">${v ? esc(v==='Class'?'A class':v) : '<span class="tiny">Not picked yet — Edit to add it</span>'}</span><span class="tiny" style="margin-left:auto">${minLabel(e.start)} – ${minLabel(e.end)}</span></div>`; })()
     + (plan.lunch ? `<div class="row" style="margin-bottom:6px"><span class="tiny" style="width:66px;font-weight:800">Lunch</span><span style="font-weight:700;font-size:14px;color:#2e9b6a">${esc(plan.lunch)}</span></div>` : '');
   const p=mySchedule();
   return p.length ? p.map(x=>`<div class="row" style="margin-bottom:6px"><span style="font-weight:700;font-size:14px">${esc(x.name)}</span><span class="tiny" style="margin-left:auto">${minLabel(x.start)} – ${minLabel(x.end)}</span></div>`).join('')
@@ -3302,7 +3324,7 @@ function renderProfile(c){
     </div>`}
 
     ${hasSchedule() ? `<div class="sectlabel">Class schedule <button class="btn ghost sm" style="margin-left:8px;padding:4px 10px" onclick="S.schedDraft=null; openView({type:'classSchedule'})">Edit</button></div>
-    <div class="card">${scheduleSummaryHtml()}<div class="tiny" style="margin-top:8px">During the school day you can only be tutored or tutor in a study hall, and only with someone who has study hall then too.</div></div>` : ''}
+    <div class="card">${scheduleSummaryHtml()}<div class="tiny" style="margin-top:8px">During the school day you can only be tutored or tutor in a study hall, and only with someone who has study hall then too. 8th period (2:45–3:30) works when you both have Resource or no class.</div></div>` : ''}
 
     <div class="sectlabel">Account</div>
     <div class="card tiny">🔒 Other members only ever see your aliases. Your name and email stay with the school administrator; coordination happens in-app.</div>
