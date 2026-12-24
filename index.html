@@ -3956,13 +3956,16 @@ async function renderAdminTeam(c){
   const myEmail = ((A.user && A.user.email) || '').toLowerCase();
   const signedUp = {}; people.forEach(p => { signedUp[p.id] = p; });
   const q = (S.memberQuery || '').toLowerCase();
-  // The board only manages students; the school sets levels.
-  const LEVELS = isAdmin() ? [['student','Student'],['admin','Administrator'],['board','Board']] : [['student','Student']];
+  // The board moves people between Student and Board; only the school makes or
+  // changes administrators. New people added by the board start as students.
+  const LEVELS = [['student','Student'],['board','Board']].concat(isAdmin() ? [['admin','Administrator']] : []);
+  const ADD_LEVELS = isAdmin() ? LEVELS : LEVELS.slice(0,1);
   const inp = 'padding:10px 12px;border:1.5px solid #e5e2f0;border-radius:11px;font:inherit;font-size:14px;background:#fff';
   // A quiet row: avatar, name, level, status. The pencil opens everything else.
   const row = s => {
     const me = s.email.toLowerCase()===myEmail;
-    const open = !!S.membersEdit && (isAdmin() || s.role==='student');
+    const open = !!S.membersEdit && (isAdmin() || s.role!=='admin');
+    const full = isAdmin() || s.role==='student';   // the board only sets a board member's role
     return `<div class="card mrow" data-email="${esc(s.email)}" style="${open?'':'cursor:pointer'}" ${open?'':`onclick="openView({type:'member', email:'${esc(s.email)}'})"`}>
       ${s.joined ? avatarDot(initials(s.real_name || s.email), s.seen, 'background:'+(s.role==='board'?'var(--purple)':s.role==='admin'?'var(--blue-d)':courseColor(''))) : `<div class="avatar" style="background:${s.role==='board'?'var(--purple)':s.role==='admin'?'var(--blue-d)':courseColor('')}">${initials(s.real_name || s.email)}</div>`}
       <div class="info">
@@ -3971,17 +3974,18 @@ async function renderAdminTeam(c){
       </div>
       ${open ? `<div class="medit" style="flex-direction:column;align-items:stretch;gap:10px;padding-top:10px;border-top:1px solid var(--line)">
         <div class="row" style="gap:8px;flex-wrap:wrap">
-          <input id="me_name_${s.email.replace(/\W/g,'_')}" value="${esc(s.real_name)}" placeholder="Full name" style="flex:2;min-width:160px;${inp}">
+          ${!full ? '<div style="flex:1"></div>' : `<input id="me_name_${s.email.replace(/\W/g,'_')}" value="${esc(s.real_name)}" placeholder="Full name" style="flex:2;min-width:160px;${inp}">
           <select id="me_grade_${s.email.replace(/\W/g,'_')}" style="flex:0 0 120px;${inp}"><option value="">No grade</option>${GRADE_LEVELS.map(g=>`<option value="${g}" ${s.grade_level===g?'selected':''}>Grade ${g}</option>`).join('')}</select>
+          <input id="me_email_${s.email.replace(/\W/g,'_')}" type="email" value="${esc(s.email)}" placeholder="Email" style="flex:2;min-width:200px;${inp}">`}
           <select class="lvl" style="flex:0 0 150px;${inp}" ${me?'disabled title="Another administrator or board member changes your level"':''} onchange="setMemberLevel('${esc(s.email)}', this.value, this)">
             ${LEVELS.map(([v,l])=>`<option value="${v}" ${s.role===v?'selected':''}>${l}</option>`).join('')}
           </select>
-          <button class="btn sm" onclick="saveMember('${esc(s.email)}')">Save</button>
+          ${full ? `<button class="btn sm" onclick="saveMember('${esc(s.email)}')">Save</button>` : ''}
         </div>
-        <div class="tiny">${esc(s.email)}${s.joined ? ' · signed up ' + esc(new Date(s.joined).toLocaleDateString()) : ''}${s.added_by_alias?' · added by '+esc(s.added_by_alias):''}</div>
+        <div class="tiny">${full ? '' : esc(s.email)}${s.joined ? (full?'Signed up ':' · signed up ') + esc(new Date(s.joined).toLocaleDateString()) : ''}${s.added_by_alias?' · added by '+esc(s.added_by_alias):''}</div>
         <div class="row" style="gap:8px;flex-wrap:wrap">
-          ${s.joined ? '' : `<button class="mini" title="Copy the join code" onclick="copyCode('${esc(s.join_code||'')}', this)">Copy code ${esc(s.join_code||'—')}</button><button class="mini" onclick="newCode('${esc(s.email)}')">New code</button>`}
-          ${me ? '' : `<button class="mini danger" style="margin-left:auto" onclick="removeMember('${esc(s.email)}')">Remove</button>`}
+          ${s.joined ? (full && !me ? `<button class="mini" onclick="passwordCode('${esc(s.email)}')">Reset password</button>${resetCodes[s.email] ? `<button class="mini" onclick="copyCode('${resetCodes[s.email]}', this)">Copy code ${resetCodes[s.email]}</button><span class="tiny">Give this to them in person. On the sign-in page they tap Forgotten password, then “I have a code”. It works once, for 7 days.</span>` : ''}` : '') : `<button class="mini" title="Copy the join code" onclick="copyCode('${esc(s.join_code||'')}', this)">Copy code ${esc(s.join_code||'—')}</button><button class="mini" onclick="newCode('${esc(s.email)}')">New code</button>`}
+          ${me || !full ? '' : `<button class="mini danger" style="margin-left:auto" onclick="removeMember('${esc(s.email)}')">Remove</button>`}
         </div>
       </div>` : ''}
     </div>`;
@@ -4024,7 +4028,7 @@ async function renderAdminTeam(c){
         <input id="mb_name" placeholder="Full name" style="flex:1;min-width:160px;${inp}">
         <input id="mb_email" type="email" placeholder="Email they will sign in with" style="flex:2;min-width:220px;${inp}" onkeydown="if(event.key==='Enter')addMember()">
         <select id="mb_grade" style="flex:0 0 110px;${inp}"><option value="">Grade</option>${GRADE_LEVELS.map(g=>`<option value="${g}">Grade ${g}</option>`).join('')}</select>
-        <select id="mb_role" style="flex:0 0 150px;${inp}">${LEVELS.map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select>
+        <select id="mb_role" style="flex:0 0 150px;${inp}">${ADD_LEVELS.map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select>
         <button class="btn sm" id="mb_add" onclick="addMember()">Add</button>
       </div>
     </div>` : ''}
@@ -4085,19 +4089,34 @@ function newCode(email){
   sbFetch('/rest/v1/sl_staff?email=eq.'+encodeURIComponent(email), { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ join_code:code, code_created_at:new Date().toISOString(), code_used_at:null }) })
     .then(function(){ toast('New code for '+email+': '+code); render(); }).catch(function(e){ toast(e.message); });
 }
+// Nobody sets or sees a member's password. This makes a one-time code, and the
+// member uses it to choose a new one themselves.
+const resetCodes = {};
+function passwordCode(email){
+  if(!confirm('Make a password reset code for '+email+'? Their current password keeps working until they use it.')) return;
+  const code=makeCode();
+  sbFetch('/rest/v1/sl_staff?email=eq.'+encodeURIComponent(email), { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ join_code:code, code_created_at:new Date().toISOString(), code_used_at:null }) })
+    .then(function(){ resetCodes[email]=code; render(); }).catch(function(e){ toast(e.message); });
+}
 // Level, name and grade are edited on the approval row; a trigger carries the
 // change through to the person's profile if they have signed up.
 function setMemberLevel(email, role, sel){
   const label = { student:'a student', admin:'an administrator', board:'on the board' }[role];
-  sbFetch('/rest/v1/sl_staff?email=eq.'+encodeURIComponent(email), { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ role }) })
+  if(role!=='student' && !confirm('Make '+email+' '+(role==='board' ? 'a board member? They will see every member\u2019s real name and email.' : 'an administrator? They will see everything in SilverCircle.'))){ render(); return; }
+  sbFetch('/rest/v1/rpc/sl_set_member_role', { method:'POST', body:JSON.stringify({ p_email:email, p_role:role }) })
     .then(function(){ toast(email+' is now '+label); render(); })
     .catch(function(e){ toast(e.message); render(); });
 }
 function saveMember(email){
   const k = email.replace(/\W/g,'_');
   const real_name = (($('me_name_'+k)||{}).value||'').trim(), g = ($('me_grade_'+k)||{}).value||'';
-  if(!real_name){ $('me_name').focus(); return; }
+  const mail = (($('me_email_'+k)||{}).value||'').trim().toLowerCase();
+  if(!real_name){ $('me_name_'+k).focus(); return; }
+  if(!mail.includes('@')){ $('me_email_'+k).focus(); return; }
+  const moved = mail!==email.toLowerCase();
+  if(moved && !confirm('Change '+email+' to '+mail+'? They will sign in with the new address.')) return;
   sbFetch('/rest/v1/sl_staff?email=eq.'+encodeURIComponent(email), { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ real_name, grade_level: g ? Number(g) : null }) })
+    .then(function(){ return moved ? sbFetch('/rest/v1/rpc/sl_set_member_email', { method:'POST', body:JSON.stringify({ p_email:email, p_new:mail }) }) : null; })
     .then(function(){ toast('Saved'); render(); })
     .catch(function(e){ toast(e.message); });
 }
@@ -4205,15 +4224,16 @@ function renderAuth(){
     return;
   }
 
-  if(A.authView === 'signup'){
+  if(A.authView === 'signup' || A.authView === 'usecode'){
+    const again = A.authView === 'usecode';   // a member choosing a new password
     body.innerHTML = card(logo +
-      '<h2>Create an account</h2>' +
-      '<div class="lead">You need the one-time join code the school gave you. Your alias is assigned automatically.</div>' +
+      '<h2>' + (again ? 'Choose a new password' : 'Create an account') + '</h2>' +
+      '<div class="lead">' + (again ? 'Use the one-time code an administrator or board member gave you.' : 'You need the one-time join code the school gave you. Your alias is assigned automatically.') + '</div>' +
       '<div class="field"><label>Email address</label><input id="su_email" type="email" autocomplete="email" placeholder="The address the school approved" value="' + v('su_email') + '"></div>' +
-      '<div class="field"><label>Join code</label><input id="su_code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="7K3M-9QX2" value="' + v('su_code') + '" style="letter-spacing:.12em;text-transform:uppercase"></div>' +
+      '<div class="field"><label>' + (again ? 'Code' : 'Join code') + '</label><input id="su_code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="7K3M-9QX2" value="' + v('su_code') + '" style="letter-spacing:.12em;text-transform:uppercase"></div>' +
       '<div class="field"><label>Choose a password</label>' + pw('su_pass', 'At least '+PASS_MIN+' characters', 'new-password') + '</div>' + msg +
-      '<button class="btn" onclick="doSignUp()"' + (A.authBusy ? ' disabled' : '') + '>' + (A.authBusy ? 'Creating account…' : 'Create account') + '</button>' +
-      links(link('signin', 'I already have an account')) +
+      '<button class="btn" onclick="doSignUp()"' + (A.authBusy ? ' disabled' : '') + '>' + (A.authBusy ? (again ? 'Saving…' : 'Creating account…') : (again ? 'Save password' : 'Create account')) + '</button>' +
+      links(link('signin', again ? 'Back to sign in' : 'I already have an account')) +
       '<div class="auth-foot">No code? Ask an administrator or a board member. Other students see an alias, not your real name. '+link('privacy','Privacy')+'</div>');
     wireAuthForm('doSignUp', 'su_email');
     return;
@@ -4230,7 +4250,7 @@ function renderAuth(){
       '<div class="lead">A reset link will be sent to the address on your account.</div>' +
       '<div class="field"><label>Email address</label><input id="rs_email" type="email" autocomplete="email" placeholder="The address you registered with" value="' + v('rs_email') + '"></div>' + msg +
       '<button class="btn" onclick="doReset()">Send reset link</button>' +
-      links(link('signin', 'Back to sign in')));
+      links(link('signin', 'Back to sign in'), link('usecode', 'I have a code')));
     wireAuthForm('doReset', 'rs_email');
     return;
   }
@@ -4346,7 +4366,7 @@ async function doSignUp(){
   try {
     // The join function checks the code and creates the account; then we sign
     // straight in with the password just chosen, and the alias is issued.
-    await sbFetch('/functions/v1/sl-join', { method:'POST', body: JSON.stringify({ email, code, password: pass }) });
+    await sbFetch('/functions/v1/sl-join', { method:'POST', body: JSON.stringify({ email, code, password: pass, reset: A.authView === 'usecode' }) });
     const alias = await signIn(email, pass);
     A.authBusy = false; A.draft = null;
     if(alias){ A.signedUpAlias = alias; A.authView = 'issued'; A.profile = null; }

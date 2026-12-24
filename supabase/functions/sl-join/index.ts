@@ -33,6 +33,25 @@ Deno.serve(async (req) => {
   if (norm(row.join_code) !== code) { await new Promise(r => setTimeout(r, 800)); return wrong }
   if (row.code_used_at) return json({ error: 'That code has already been used. Sign in, or use Forgotten password.' }, 400)
 
+  // A member with a fresh code from the Members page is choosing a new password.
+  // Only for sign-ins this function made: the project is shared with another app.
+  if (row.user_id) {
+    if (body.reset !== true) return json({ error: 'You already have an account. To choose a new password, tap Forgotten password, then I have a code.' }, 400)
+    const { data: found } = await admin.auth.admin.getUserById(row.user_id)
+    const u = found?.user, made = new Date(row.code_created_at || 0).getTime()
+    if (!u || u.app_metadata?.via !== 'studylink-join' || String(u.email).toLowerCase() !== email) return json({ error: 'That account needs the emailed reset link instead' }, 400)
+    if (made <= new Date(u.created_at).getTime() || Date.now() - made > 7 * 86400000) return json({ error: 'That code has expired. Ask for a new one.' }, 400)
+    // Claim the code first, so it can't be used twice at once.
+    const { data: claimed } = await admin.from('sl_staff').update({ code_used_at: new Date().toISOString() }).eq('email', email).eq('join_code', row.join_code).is('code_used_at', null).select('email')
+    if (!claimed?.length) return wrong
+    const { error } = await admin.auth.admin.updateUserById(u.id, { password })
+    if (error) {
+      await admin.from('sl_staff').update({ code_used_at: null }).eq('email', email)
+      return json({ error: error.message }, 400)
+    }
+    return json({ ok: true, id: u.id })
+  }
+
   // Open a two-minute window in which the auth guard lets this email in.
   await admin.from('sl_staff').update({ join_ticket: new Date().toISOString() }).eq('email', email)
   const { data: created, error } = await admin.auth.admin.createUser({
