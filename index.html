@@ -399,6 +399,7 @@
   .roleswitch button{flex:1;border:0;background:transparent;padding:7px 0;border-radius:7px;
     font:inherit;font-size:13px;font-weight:600;color:#5b6270;cursor:pointer;letter-spacing:.01em}
   .roleswitch button.on{background:#fff;color:#1e2330;box-shadow:0 1px 3px rgba(20,25,40,.12)}
+  .auth-foot button{border:none; background:none; padding:0; font:inherit; font-weight:800; color:var(--blue-d); cursor:pointer; text-decoration:underline}
 </style>
   <!-- One visit per browser per day, logged to my own Supabase project.
        Feeds the usage chart on the portfolio. -->
@@ -465,6 +466,12 @@ const ON = {
   grades:    false,   // letter grades; tutors are just cleared or not (see sql/kickoff_simple.sql)
 };
 const DEF_GRADE = ON.grades ? 'A' : '';
+// High school only, which also keeps out anyone under 13 (COPPA). The database
+// checks this too. Classes can still have been taken in middle school.
+const GRADE_LEVELS = [9,10,11,12];
+// New passwords. Shorter ones chosen earlier keep working. The join function
+// (supabase/functions/sl-join) checks the same number.
+const PASS_MIN = 12;
 const gradeClass = g => g?.startsWith('A') ? 'g-A' : g?.startsWith('B') ? 'g-B' : 'g-C';
 
 // Tutors come from the sl_tutors view: alias, grade, bio and the classes they
@@ -592,7 +599,7 @@ function renderInner(){
 }
 
 let menuOpen = false;
-const TAB_TITLES = { settings:'Settings', help:'Help', home:'Home Screen', classes:'Classes', calendar:'Calendar', tutoring:'Tutoring', community:'Community', profile:'Profile', 'admin-grades':'People to check', 'admin-requests':'All requests', 'admin-team':'Members', 'admin-need':'Tutor need', admin:'Board' };
+const TAB_TITLES = { settings:'Settings', help:'Help', privacy:'Privacy', home:'Home Screen', classes:'Classes', calendar:'Calendar', tutoring:'Tutoring', community:'Community', profile:'Profile', 'admin-grades':'People to check', 'admin-requests':'All requests', 'admin-team':'Members', 'admin-need':'Tutor need', admin:'Board' };
 const isStaff = () => !!(A.profile && (A.profile.role==='admin' || A.profile.role==='board'));
 const hasGrade = () => !!(A.profile && A.profile.role==='student');   // staff accounts carry no grade
 // Administrators run the program; they are neither tutors nor tutees. No
@@ -770,6 +777,7 @@ function renderNav(){
         <button class="nitem" onclick="menuGo('profile')"><span class="ic">👤</span>Account</button>
         <button class="nitem" onclick="menuGo('settings')"><span class="ic">⚙️</span>Settings</button>
         <button class="nitem" onclick="menuGo('help')"><span class="ic">❓</span>Help</button>
+        <button class="nitem" onclick="menuGo('privacy')"><span class="ic">🔒</span>Privacy</button>
         <hr>
         <button class="nitem" style="color:#d9534f" onclick="logOut()"><span class="ic">🚪</span>Log out</button>
       </div>` : ''}
@@ -840,6 +848,7 @@ function renderBody(){
   if(S.tab==='calendar') return renderCalendar(c);
   if(S.tab==='settings') return renderSettings(c);
   if(S.tab==='help') return renderHelp(c);
+  if(S.tab==='privacy') return renderPrivacy(c);
   if(S.tab==='admin') return renderAdminHub(c);
   if(S.tab==='admin-grades') return renderAdminGrades(c);
   if(S.tab==='admin-requests') return renderAdminRequests(c);
@@ -866,7 +875,7 @@ function renderSettings(c){
     <div class="lead">Saved to your account.</div>
     <div class="card">
       ${hasGrade() ? `<div class="field"><label>Grade</label>
-        <select onchange="setGrade(+this.value)">${[6,7,8,9,10,11,12].map(g=>`<option ${S.me.grade===g?'selected':''}>${g}</option>`).join('')}</select></div>` : ''}
+        <select onchange="setGrade(+this.value)">${GRADE_LEVELS.map(g=>`<option ${S.me.grade===g?'selected':''}>${g}</option>`).join('')}</select></div>` : ''}
       <div class="field"><label>Open the sidebar on</label>
         <div class="seg">
           <button class="${S.mode==='tutor'?'on':''}" onclick="setMode('tutor')">🎓 Tutor</button>
@@ -891,6 +900,20 @@ function renderSettings(c){
     </div>`;
 }
 function setGrade(g){ S.me.grade=g; render(); sbFetch('/rest/v1/sl_profiles?id=eq.'+A.user.id, { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ grade_level:g }) }).catch(e=>toast(e.message)); }
+// What is stored and who sees it, in plain words. Shown in the app and, for
+// parents and new students, from the sign-in page. Keep it true: change it
+// whenever the switches in ON, CHAT_ON or the access rules change.
+function privacyHtml(){
+  const p=(t,b)=>`<div class="sectlabel" style="margin-top:14px">${t}</div><div class="card" style="font-size:14px;line-height:1.5">${b}</div>`;
+  return p('What we keep','Your name, email, grade level, classes, the times you are free or busy, and your tutoring sessions. We do not ask for or keep letter grades.')
+    + p('What other students see','Your alias, grade level, classes, a line about you if you write one, and when you are free or busy. Not your real name or email. The person you have a session with sees that session.')
+    + p('What the student board sees','Members\u2019 real names and emails, and the list of tutoring sessions, including the topic and any note.')
+    + p('What school administrators see','The same as the board, plus who is waiting to be cleared to tutor, and any messages or check-ins from before those were turned off.')
+    + p('Who runs the database','Whoever holds the database account can see everything stored. The data sits with Supabase, an outside company that hosts it.')
+    + p('What we never do','No ads, and we never sell your information. We count visits to the site without a name.')
+    + p('Leaving','Ask a SilverCircle administrator to remove you. That deletes your profile, classes, sessions and sign-in. A parent or guardian can ask too.');
+}
+function renderPrivacy(c){ c.innerHTML=`<h2 class="title">Privacy</h2><div class="lead">What SilverCircle keeps and who can see it.</div>${privacyHtml()}`; }
 function renderHelp(c){
   const q = (h, t) => `<div class="card"><div style="font-weight:800;margin-bottom:4px">${h}</div><div class="tiny" style="font-size:13px;line-height:1.5">${t}</div></div>`;
   c.innerHTML = `
@@ -900,7 +923,7 @@ function renderHelp(c){
     ${q('Adding classes', 'Press ＋ Add class under Classes in the sidebar and tap every class that applies. Classes you have already taken are set in Setup (Settings → Redo setup); you can only tutor those.')}
     ${q('Inside a class', 'On the Tutee side a class shows its Tutors: people who can help you. On the Tutor side it shows Tutees: students taking the class, whom you can offer help to. '+(ON.materials ? 'Materials is for shared links and notes. ' : '')+(CHAT_ON ? 'and Community is the class board.' : 'and Community, the class board, is coming soon.'))}
     ${q('Getting help', 'Open a class to see its tutors, then send a request, or accept an offer a tutor sends you. Once it is confirmed, it shows up on your calendar and home screen.')}
-    ${q('Privacy', 'Other students only see your alias. Coordination happens inside SilverCircle — no phone numbers or personal emails are shared.')}
+    ${q('Privacy', 'Other students see your alias, not your real name or email. The student board and school administrators can see your name. The full list is under Privacy in the ⋮ menu.')}
     ${q('Availability', 'On the Calendar, mark yourself available or unavailable for one day or every week, all day or between two times, and remove any entry whenever you like. Unavailable always wins: students cannot request a tutor for a time they have blocked, and the tutor filter can show only who is free at a given day and time.')}
     ${ON.grades ? q('Verified grades', 'When you become a tutor, the grades you claim go to a school administrator, who checks them against your records. Verified grades show a ✓ on your tutor card.') : q('Cleared to tutor', 'When you ask to tutor a class, the school decides whether to clear you for it. Cleared classes show a ✓ on your tutor card. SilverCircle does not ask for your grades.')}
     ${q('Who runs this', 'Students use the app. Administrators '+(ON.grades ? 'verify grades' : 'clear tutors')+' and manage requests. The board maintains the app itself.')}
@@ -3408,7 +3431,7 @@ function renderSetup(c){
   if(step===1){
     body = `<h2>Welcome, ${esc(A.profile.student_alias)}</h2>
       <div class="lead">A couple of minutes of setup and SilverCircle is ready for you. What grade are you in?</div>
-      <div class="chips" style="justify-content:center">${[6,7,8,9,10,11,12].map(g=>`<button class="chip ${st.grade===g?'dept':''}" style="${st.grade===g?'background:var(--blue-d)':''};padding:12px 18px;font-size:15px" onclick="S.setup.grade=${g};render()">Grade ${g}</button>`).join('')}</div>
+      <div class="chips" style="justify-content:center">${GRADE_LEVELS.map(g=>`<button class="chip ${st.grade===g?'dept':''}" style="${st.grade===g?'background:var(--blue-d)':''};padding:12px 18px;font-size:15px" onclick="S.setup.grade=${g};render()">Grade ${g}</button>`).join('')}</div>
       ${nav(0, 'Next', 'S.setup.step=2;render()', !st.grade)}`;
   } else if(step===2){
     body = `<h2>${hasGrade() ? 'What are you taking this year?' : 'Welcome, '+esc(A.profile.student_alias)}</h2>
@@ -3909,7 +3932,7 @@ async function renderAdminTeam(c){
       ${open ? `<div class="medit" style="flex-direction:column;align-items:stretch;gap:10px;padding-top:10px;border-top:1px solid var(--line)">
         <div class="row" style="gap:8px;flex-wrap:wrap">
           <input id="me_name_${s.email.replace(/\W/g,'_')}" value="${esc(s.real_name)}" placeholder="Full name" style="flex:2;min-width:160px;${inp}">
-          <select id="me_grade_${s.email.replace(/\W/g,'_')}" style="flex:0 0 120px;${inp}"><option value="">No grade</option>${[6,7,8,9,10,11,12].map(g=>`<option value="${g}" ${s.grade_level===g?'selected':''}>Grade ${g}</option>`).join('')}</select>
+          <select id="me_grade_${s.email.replace(/\W/g,'_')}" style="flex:0 0 120px;${inp}"><option value="">No grade</option>${GRADE_LEVELS.map(g=>`<option value="${g}" ${s.grade_level===g?'selected':''}>Grade ${g}</option>`).join('')}</select>
           <select class="lvl" style="flex:0 0 150px;${inp}" ${me?'disabled title="Another administrator or board member changes your level"':''} onchange="setMemberLevel('${esc(s.email)}', this.value, this)">
             ${LEVELS.map(([v,l])=>`<option value="${v}" ${s.role===v?'selected':''}>${l}</option>`).join('')}
           </select>
@@ -3960,7 +3983,7 @@ async function renderAdminTeam(c){
       <div class="row" style="gap:8px;flex-wrap:wrap">
         <input id="mb_name" placeholder="Full name" style="flex:1;min-width:160px;${inp}">
         <input id="mb_email" type="email" placeholder="Email they will sign in with" style="flex:2;min-width:220px;${inp}" onkeydown="if(event.key==='Enter')addMember()">
-        <select id="mb_grade" style="flex:0 0 110px;${inp}"><option value="">Grade</option>${[6,7,8,9,10,11,12].map(g=>`<option value="${g}">Grade ${g}</option>`).join('')}</select>
+        <select id="mb_grade" style="flex:0 0 110px;${inp}"><option value="">Grade</option>${GRADE_LEVELS.map(g=>`<option value="${g}">Grade ${g}</option>`).join('')}</select>
         <select id="mb_role" style="flex:0 0 150px;${inp}">${LEVELS.map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select>
         <button class="btn sm" id="mb_add" onclick="addMember()">Add</button>
       </div>
@@ -4039,7 +4062,7 @@ function saveMember(email){
     .catch(function(e){ toast(e.message); });
 }
 function removeMember(email){
-  if(!confirm('Remove '+email+' from SilverCircle? Their account and everything in it will be deleted.')) return;
+  if(!confirm('Remove '+email+' from SilverCircle? Their profile, sessions and sign-in will be deleted, including tutoring hours other people earned with them. This cannot be undone.')) return;
   sbFetch('/rest/v1/sl_staff?email=eq.'+encodeURIComponent(email), { method:'DELETE', headers:{ Prefer:'return=minimal' } })
     .then(function(){ toast('Removed '+email); render(); }).catch(function(e){ toast(e.message); });
 }
@@ -4115,7 +4138,7 @@ function renderAuth(){
       '<div class="auth-alias">' +
         '<div class="tiny" style="letter-spacing:.08em;text-transform:uppercase">Your alias</div>' +
         '<div class="big">' + esc(A.signedUpAlias || '') + '</div>' +
-        '<div class="tiny">Write this down. Your real name is never shown to other members.</div>' +
+        '<div class="tiny">Write this down. Other students see this, not your real name.</div>' +
       '</div>' +
       '<button class="btn" onclick="finishIssued()">' + (A.token ? 'Open SilverCircle' : 'Continue to sign in') + '</button>');
     return;
@@ -4125,7 +4148,7 @@ function renderAuth(){
     body.innerHTML = card(logo +
       '<h2>' + (A.linkType === 'recovery' ? 'Choose a new password' : 'Welcome to SilverCircle') + '</h2>' +
       '<div class="lead">' + (A.linkType === 'recovery' ? 'Pick something you will remember.' : 'Set a password to finish setting up your account.') + '</div>' +
-      '<div class="field"><label>New password</label>' + pw('np_pass', 'At least 6 characters', 'new-password') + '</div>' +
+      '<div class="field"><label>New password</label>' + pw('np_pass', 'At least '+PASS_MIN+' characters', 'new-password') + '</div>' +
       '<div class="field"><label>Again, to be sure</label>' + pw('np_pass2', '', 'new-password') + '</div>' + msg +
       '<button class="btn" onclick="doSetPassword()"' + (A.authBusy ? ' disabled' : '') + '>' + (A.authBusy ? 'Saving\u2026' : 'Save password') + '</button>');
     wireAuthForm('doSetPassword', 'np_pass');
@@ -4148,11 +4171,16 @@ function renderAuth(){
       '<div class="lead">You need the one-time join code the school gave you. Your alias is assigned automatically.</div>' +
       '<div class="field"><label>Email address</label><input id="su_email" type="email" autocomplete="email" placeholder="The address the school approved" value="' + v('su_email') + '"></div>' +
       '<div class="field"><label>Join code</label><input id="su_code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="7K3M-9QX2" value="' + v('su_code') + '" style="letter-spacing:.12em;text-transform:uppercase"></div>' +
-      '<div class="field"><label>Choose a password</label>' + pw('su_pass', 'At least 6 characters', 'new-password') + '</div>' + msg +
+      '<div class="field"><label>Choose a password</label>' + pw('su_pass', 'At least '+PASS_MIN+' characters', 'new-password') + '</div>' + msg +
       '<button class="btn" onclick="doSignUp()"' + (A.authBusy ? ' disabled' : '') + '>' + (A.authBusy ? 'Creating account…' : 'Create account') + '</button>' +
       links(link('signin', 'I already have an account')) +
-      '<div class="auth-foot">No code? Ask an administrator or a board member. Your real name is never shown to other members.</div>');
+      '<div class="auth-foot">No code? Ask an administrator or a board member. Other students see an alias, not your real name. '+link('privacy','Privacy')+'</div>');
     wireAuthForm('doSignUp', 'su_email');
+    return;
+  }
+
+  if(A.authView === 'privacy'){
+    body.innerHTML = card(logo + '<h2>Privacy</h2><div style="text-align:left">' + privacyHtml() + '</div>' + links(link('signin', 'Back to sign in')));
     return;
   }
 
@@ -4168,12 +4196,12 @@ function renderAuth(){
   }
 
   body.innerHTML = card(logo +
-    '<div class="lead">Peer tutoring, arranged anonymously.</div>' +
+    '<div class="lead">Peer tutoring by alias.</div>' +
     '<div class="field"><label>Alias or email</label><input id="si_user" autocomplete="username" placeholder="Student 14 — or your email, the first time" value="' + v('si_user') + '"></div>' +
     '<div class="field"><label>Password</label>' + pw('si_pass') + '</div>' + msg +
     '<button class="btn" onclick="doSignIn()"' + (A.authBusy ? ' disabled' : '') + '>' + (A.authBusy ? 'Signing in…' : 'Sign in') + '</button>' +
     links(link('signup', 'Create an account'), link('reset', 'Forgotten password?')) +
-    '<div class="auth-foot">New here? You need the one-time join code from the school.<br>Your real name is never shown to other members.</div>');
+    '<div class="auth-foot">New here? You need the one-time join code from the school.<br>Other students see an alias, not your real name. '+link('privacy','Privacy')+'</div>');
   wireAuthForm('doSignIn', 'si_user');
 }
 
@@ -4184,7 +4212,7 @@ function finishIssued(){
 }
 async function doSetPassword(){
   const a = ($('np_pass')||{}).value || '', b = ($('np_pass2')||{}).value || '';
-  if(a.length < 6){ A.authMsg = 'Passwords must be at least 6 characters.'; return render(); }
+  if(a.length < PASS_MIN){ A.authMsg = 'Passwords must be at least '+PASS_MIN+' characters.'; return render(); }
   if(a !== b){ A.authMsg = 'Those two do not match.'; return render(); }
   A.authBusy = true; A.authMsg = ''; render();
   try {
@@ -4273,7 +4301,7 @@ async function doSignUp(){
   const email = g('su_email').toLowerCase(), code = g('su_code'), pass = g('su_pass');
   keepDraft(['su_email','su_code']);
   if(!email || !code || !pass){ A.authMsg = 'Email, join code and a password are all needed.'; return render(); }
-  if(pass.length < 6){ A.authMsg = 'Passwords must be at least 6 characters.'; return render(); }
+  if(pass.length < PASS_MIN){ A.authMsg = 'Passwords must be at least '+PASS_MIN+' characters.'; return render(); }
   A.authBusy = true; A.authMsg = ''; A.authOk = ''; render();
   try {
     // The join function checks the code and creates the account; then we sign
