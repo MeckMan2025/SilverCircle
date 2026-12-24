@@ -592,7 +592,7 @@ function renderInner(){
 }
 
 let menuOpen = false;
-const TAB_TITLES = { settings:'Settings', help:'Help', home:'Home Screen', classes:'Classes', calendar:'Calendar', tutoring:'Tutoring', community:'Community', profile:'Profile', 'admin-grades':'People to check', 'admin-requests':'All requests', 'admin-team':'Members', 'admin-need':'Tutor need', admin:'Administration' };
+const TAB_TITLES = { settings:'Settings', help:'Help', home:'Home Screen', classes:'Classes', calendar:'Calendar', tutoring:'Tutoring', community:'Community', profile:'Profile', 'admin-grades':'People to check', 'admin-requests':'All requests', 'admin-team':'Members', 'admin-need':'Tutor need', admin:'Board' };
 const isStaff = () => !!(A.profile && (A.profile.role==='admin' || A.profile.role==='board'));
 const hasGrade = () => !!(A.profile && A.profile.role==='student');   // staff accounts carry no grade
 // Administrators run the program; they are neither tutors nor tutees. No
@@ -822,6 +822,8 @@ function renderNav(){
       <hr>
       ${item('community','💬','Community', CHAT_ON ? '' : '<span class="tiny" style="margin-left:auto">Soon</span>')}
       <hr>
+      ${isStaff() ? `<button class="nitem ${S.tab.startsWith('admin') && (!ov || ov.type==='member') ? 'on' : ''}" onclick="go('admin')"><span class="ic">🏛️</span>Board</button>
+      <hr>` : ''}
     </nav>`}
 `;
 }
@@ -955,7 +957,6 @@ function renderHome(c){
     <div class="row" style="align-items:flex-start">
       <div style="flex:1;min-width:0"><h2 class="title">${hi}, ${esc(currentAlias())} 👋</h2>
       <div class="lead">${new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</div></div>
-      ${adminButtonHtml()}
     </div>`;
   // The week's calendar comes first on both the student and tutor home.
   c.innerHTML = head + weekHeadHtml() + weekStrip() + (S.mode==='tutor' && S.me.isTutor ? '' : yourClassesHtml()) + scheduleNudgeHtml() + checkinPromptHtml() + ratePromptHtml() + (S.mode==='tutor' && S.me.isTutor ? tutorDashboard() : helpNowHtml());
@@ -3326,8 +3327,7 @@ function renderProfile(c){
     <div class="card">
       <div class="row"><div class="avatar" style="width:54px;height:54px;font-size:20px;background:linear-gradient(135deg,var(--blue),var(--purple))">${initials(me.name)}</div>
         <div style="flex:1"><div style="font-weight:800;font-size:17px">${esc(A.profile.student_alias)}</div>
-        <div class="tiny">${A.profile.tutor_alias ? 'Tutoring as '+esc(A.profile.tutor_alias)+' · ' : ''}${hasGrade() ? (me.isTutor?'Tutor + Student':'Student')+' · Grade '+me.grade : (A.profile.role==='board'?'Board':'Administrator')} ${roleBadge(A.profile.role)}</div></div>
-        ${adminButtonHtml()}</div>
+        <div class="tiny">${A.profile.tutor_alias ? 'Tutoring as '+esc(A.profile.tutor_alias)+' · ' : ''}${hasGrade() ? (me.isTutor?'Tutor + Student':'Student')+' · Grade '+me.grade : (A.profile.role==='board'?'Board':'Administrator')} ${roleBadge(A.profile.role)}</div></div></div>
     </div>
     ${bioCardHtml()}
 
@@ -3727,11 +3727,6 @@ function needHeatHtml(){
   const tag = g => g==='high' ? '<span class="pill" style="background:#fdecef;color:#c23b5e">High need</span>' : g==='some' ? '<span class="pill" style="background:#fbf1e2;color:#c98b34">Thin</span>' : g==='ok' ? '<span class="pill" style="background:#e4f6ec;color:#2e9b6a">Covered</span>' : '<span class="pill">No students</span>';
   return `<div class="listrow" style="cursor:default;font-size:11px;color:var(--muted);font-weight:800;text-transform:uppercase;letter-spacing:.5px"><span class="t">Class</span><span class="r" style="width:70px;text-align:right">Students</span><span class="r" style="width:60px;text-align:right">Tutors</span><span class="r" style="width:90px;text-align:right">Gap</span></div>` +
     rows.map(r=>`<div class="listrow" onclick="openClass('${esc(r.cs)}')"><span class="dot" style="background:${courseColor(r.cs)}"></span><span class="t">${esc(r.cs)}</span><span class="r" style="width:70px;text-align:right">${r.students}</span><span class="r" style="width:60px;text-align:right">${r.tutors}</span><span class="r" style="width:90px;text-align:right">${tag(r.gap)}</span></div>`).join('');
-}
-// A compact button to the hub, used on the home screen and profile.
-function adminButtonHtml(){
-  if(!isStaff() || isAdmin()) return '';
-  return `<button class="btn ghost sm" onclick="go('admin')">🛡️ ${A.profile.role==='board' ? 'Board' : 'Admin'}${S.pendingGrades ? ' · '+S.pendingGrades+' to check' : ''}</button>`;
 }
 // Grade checks: every grade a tutor has claimed, waiting on someone with
 // access to school records. Real names show here and nowhere else.
