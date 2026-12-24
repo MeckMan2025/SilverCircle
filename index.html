@@ -667,6 +667,14 @@ function resolveIssue(id){
 }
 
 // ---- Notifications: what changed for you, built from what is already loaded ----
+// Chatting is paused everywhere until the school approves it: session chats,
+// class chats, study groups, Community and Help needed now. Set CHAT_ON to
+// true to bring it all back (and undo the chat part of sql/privacy_2_schedules.sql).
+const CHAT_ON = false;
+const chatSoonHtml = text => `<div class="empty"><div class="em">💬</div><div style="font-weight:800;color:var(--ink)">Chat is coming soon</div><div style="margin-top:4px">${text||'Messaging, study groups and class boards are not open yet.'}</div></div>`;
+function renderChatSoon(c){
+  c.innerHTML = `${S.overlay ? '<button class="back" onclick="closeView()">‹ Back</button>' : ''}<h2 class="title">Community</h2>${chatSoonHtml()}`;
+}
 // Requests moving, offers, replies to your posts, chat messages, grade checks.
 // Nothing new is stored on the server; "read" lives on this device.
 const NOTIF_LS = 'sc-notif-seen';
@@ -698,7 +706,7 @@ function notifItems(){
   // Sessions to rate
   if(!isAdmin() && !ratingPromptsOff()) unratedSessions().slice(0,3).forEach(r=>out.push({ key:'rate:'+r.id, at:r.done_at||r.created_at, ic:'⭐', t:'Rate your '+r.course+' session with '+(r.tutor_alias||'your tutor'), s:'Optional · only administrators see it', go:()=>openView({type:'rate', id:r.id}) }));
   // Study groups waiting on me, or opened for me
-  (S.groups||[]).forEach(g=>{
+  if(CHAT_ON) (S.groups||[]).forEach(g=>{
     if(g.status==='pending' && g.tutor_id===me) out.push({ key:'group:'+g.id+':ask', at:g.created_at, ic:'📚', t:(g.creator_alias||'A student')+' wants you to supervise a study group', s:g.name+' · '+g.course, go:()=>openView({type:'groupChat', id:g.id}) });
     if(canApprove(g,me)) groupAsks(g.id).forEach(m=>out.push({ key:'group:'+g.id+':ask:'+m.user_id, at:m.joined_at, ic:'🙋', t:(m.alias||'Someone')+' asked to join '+g.name, s:g.course+' · approve or decline', go:()=>openView({type:'groupChat', id:g.id}) }));
     if(g.status==='active' && groupMembers(g.id).some(m=>m.user_id===me && m.user_id!==g.created_by)) out.push({ key:'group:'+g.id+':in', at:(groupMembers(g.id).find(m=>m.user_id===me)||{}).joined_at||g.created_at, ic:'📚', t:'You\'re in '+g.name, s:g.course+' · supervised by '+(g.tutor_alias||'a tutor'), go:()=>openView({type:'groupChat', id:g.id}) });
@@ -724,7 +732,7 @@ function bellHtml(){
     ${S.notifOpen ? `<div class="nscrim" onclick="toggleNotifs(false)"></div><div class="notifs">
       <div class="nh">Notifications ${unread?`<span class="count">${unread}</span>`:''}<button onclick="notifMarkAll(notifItems());render()">Mark all read</button></div>
       ${items.length ? items.map((n,i)=>`<button class="nrow ${n.unread?'unread':''}" onclick="notifOpen(${i})"><span class="ic">${n.ic}</span><div style="min-width:0;flex:1"><div class="t">${esc(n.t)}</div><div class="s">${esc(n.s)}${n.at?' · '+esc(agoLabel(n.at)):''}</div></div>${n.unread?'<span class="dot"></span>':''}</button>`).join('')
-        : '<div class="tiny" style="padding:18px;text-align:center">Nothing yet. Requests, replies and messages show up here.</div>'}
+        : '<div class="tiny" style="padding:18px;text-align:center">Nothing yet. Requests and session updates show up here.</div>'}
     </div>` : ''}`;
 }
 function toggleNotifs(open){ S.notifOpen = open===undefined ? !S.notifOpen : open; S.issueOpen=false; renderHead(); }
@@ -767,7 +775,7 @@ function renderNav(){
       <hr>
       ${item('classes','📚','Classes')}
       <hr>
-      ${item('community','💬','Community')}
+      ${item('community','💬','Community', CHAT_ON ? '' : '<span class="tiny" style="margin-left:auto">Soon</span>')}
       <hr>
       ${item('calendar','📅','Calendar')}
     </nav>` : `
@@ -800,7 +808,7 @@ function renderNav(){
       <hr>
       ${item('tutoring','🤝','Tutoring', inc ? `<span class="count">${inc}</span>` : '')}
       <hr>
-      ${item('community','💬','Community')}
+      ${item('community','💬','Community', CHAT_ON ? '' : '<span class="tiny" style="margin-left:auto">Soon</span>')}
       <hr>
     </nav>`}
 `;
@@ -876,7 +884,7 @@ function renderHelp(c){
     <div class="lead">How SilverCircle works.</div>
     ${q('Tutor or Tutee?', 'Use the switch at the top of the sidebar. Tutee is for classes you want help in; Tutor is for classes you can teach. Each side keeps its own list of classes.')}
     ${q('Adding classes', 'Press ＋ Add class under Classes in the sidebar and tap every class that applies. Classes you have already taken are set in Setup (Settings → Redo setup); you can only tutor those.')}
-    ${q('Inside a class', 'Every class has three sections. On the Tutee side the first is Tutors: people who can help you. On the Tutor side it is Tutees: students taking the class, whom you can offer help to. Materials is for shared links and notes, and Community is the class board.')}
+    ${q('Inside a class', 'Every class has three sections. On the Tutee side the first is Tutors: people who can help you. On the Tutor side it is Tutees: students taking the class, whom you can offer help to. Materials is for shared links and notes, '+(CHAT_ON ? 'and Community is the class board.' : 'and Community, the class board, is coming soon.'))}
     ${q('Getting help', 'Open a class to see its tutors, then send a request, or accept an offer a tutor sends you. Once it is confirmed, it shows up on your calendar and home screen.')}
     ${q('Privacy', 'Other students only see your alias. Coordination happens inside SilverCircle — no phone numbers or personal emails are shared.')}
     ${q('Availability', 'On the Calendar, mark yourself available or unavailable for one day or every week, all day or between two times, and remove any entry whenever you like. Unavailable always wins: students cannot request a tutor for a time they have blocked, and the tutor filter can show only who is free at a given day and time.')}
@@ -916,12 +924,12 @@ function yourClassesHtml(){
     const n = tutorsFor(cs).length, posts = newPostCount(cs);
     const status = live ? `<span style="${live.status==='accepted'?'color:#2e9b6a':'color:#c98b34'}">${live.status==='accepted' ? 'Session '+esc(dayWord(live.date))+' ✓' : STATUS_WORD[live.status]}</span>` : '';
     const btn = mineT
-      ? `<button class="btn sm" onclick="event.stopPropagation(); openView({type:'chat', id:'${mineT.id}'})">💬 Message ${esc(mineT.tutor_alias||'tutor')}</button>`
+      ? `<button class="btn sm" onclick="event.stopPropagation(); openView({type:'chat', id:'${mineT.id}'})">${CHAT_ON ? '💬 Message '+esc(mineT.tutor_alias||'tutor') : '📋 Session details'}</button>`
       : n ? `<button class="btn sm green" onclick="event.stopPropagation(); openClass('${esc(cs)}')">Find a tutor</button>`
       : `<button class="btn sm ghost" disabled>No tutors yet</button>`;
     return `<div class="ccard" style="--c:${courseColor(cs)}" onclick="openClass('${esc(cs)}')">
       <div class="nm">${esc(cs)}</div>
-      <div class="tiny">${n ? n+' tutor'+(n===1?'':'s')+' available' : 'Ask in the class board'}${posts ? ' · '+posts+' new post'+(posts===1?'':'s') : ''}${status ? '<br>'+status : ''}</div>
+      <div class="tiny">${n ? n+' tutor'+(n===1?'':'s')+' available' : (CHAT_ON ? 'Ask in the class board' : 'No tutors yet')}${posts ? ' · '+posts+' new post'+(posts===1?'':'s') : ''}${status ? '<br>'+status : ''}</div>
       ${btn}</div>`;
   };
   return `
@@ -970,12 +978,11 @@ function renderAdminHome(c){
     ${weekPulseHtml()}
     <div class="sectlabel">This week's tutors <span class="tiny" style="font-weight:600;text-transform:none;letter-spacing:0">· how many have said they're free each day, and sessions booked</span></div>
     ${adminWeekHtml()}
-    <div class="sectlabel">Latest in Community</div>
-    ${posts.length ? posts.map(p=>`<div class="card row" style="cursor:pointer" onclick="openView({type:'board',course:'${esc(p.course)}'})">
+    ${!CHAT_ON ? '' : '<div class="sectlabel">Latest in Community</div>' + (posts.length ? posts.map(p=>`<div class="card row" style="cursor:pointer" onclick="openView({type:'board',course:'${esc(p.course)}'})">
         <div class="avatar" style="background:${courseColor(p.course)}">${courseEmoji(p.course)}</div>
         <div style="min-width:0;flex:1"><div style="font-weight:800">${esc(p.course)} <span class="tiny">· ${esc(p.author_alias||'')}</span></div>
           <div class="tiny" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.body||p.text||'')}</div></div>
-        <div style="color:var(--muted)">›</div></div>`).join('') : '<div class="card tiny" style="text-align:center">Nothing posted yet.</div>'}`;
+        <div style="color:var(--muted)">›</div></div>`).join('') : '<div class="card tiny" style="text-align:center">Nothing posted yet.</div>')}`;
 }
 
 // The school's week in four numbers: sessions held, sessions booked, new
@@ -988,11 +995,11 @@ function weekPulseHtml(){
   const asked = all.filter(r=>r.created_at>=since).length;
   const posted = (S.posts||[]).filter(p=>p.created_at>=since).length;
   const tile = (tab, n, label, color) => `<div class="stat" style="cursor:pointer" onclick="go('${tab}')"><div class="n" style="color:${color}">${n}</div><div class="l">${label}</div></div>`;
-  return `<div class="statgrid" style="grid-template-columns:repeat(4,1fr)">
+  return `<div class="statgrid" style="grid-template-columns:repeat(${CHAT_ON?4:3},1fr)">
     ${tile('admin-requests', held, 'sessions held', 'var(--green)')}
     ${tile('calendar', booked, 'booked ahead', 'var(--blue-d)')}
     ${tile('admin-requests', asked, 'new requests', 'var(--purple)')}
-    ${tile('community', posted, 'new posts', 'var(--pink-d)')}
+    ${CHAT_ON ? tile('community', posted, 'new posts', 'var(--pink-d)') : ''}
   </div>`;
 }
 // The week as seven squares: how many tutors have marked themselves free that
@@ -1088,6 +1095,7 @@ const STATUS_WORD = { pending:'Waiting for tutor', offered:'Tutor offered to hel
 // ---- the student view: next session, requests, classes, community, one big button ----
 // "Help needed now": one line, one class, and tutors of that class see it first.
 function helpNowHtml(){
+  if(!CHAT_ON) return '';
   const mine = ALL_COURSES.filter(x=>S.myClasses.includes(x));
   if(!mine.length) return '';
   return `<div class="sos" style="margin-top:10px">
@@ -1101,6 +1109,7 @@ function helpNowHtml(){
   </div>`;
 }
 function postHelpNow(){
+  if(!CHAT_ON) return;
   const course=$('sos_course')?.value, text=($('sos_text')?.value||'').trim(); if(!course||!text) return;
   sbFetch('/rest/v1/sl_posts', { method:'POST', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ course, body:text, parent_id:null, author_id:A.user.id, author_alias:A.profile.student_alias, urgent:true }) })
     .then(loadData).then(function(){ toast('Posted — tutors for '+course+' can see it'); render(); }).catch(function(e){ toast(e.message); });
@@ -1150,7 +1159,7 @@ function tutorDashboard(){
         <div class="sectlabel">Classes you tutor</div>
         <div class="card">${tutorClassBox(myCourses)}</div>
       </div>
-      <div>
+      <div${CHAT_ON ? '' : ' style="display:none"'}>
         <div class="sectlabel">Questions needing answers</div>
         <div class="card">${unanswered.length ? unanswered.map(postRow).join('') : `<div class="tiny" style="text-align:center;padding:8px">All caught up in your classes.</div>`}</div>
       </div>
@@ -1362,7 +1371,7 @@ function renderStudentSessions(c){
     <button class="back" onclick="closeView()">‹ Back</button>
     <div class="row" style="margin-bottom:6px">${avatarDot(initials(alias), null, 'background:'+courseColor((rows[0]||{}).course))}
       <div style="min-width:0;flex:1"><div class="row" style="gap:8px"><h2 class="title" style="margin:0">${esc(alias)}</h2>
-        ${chatWith ? `<button class="mini" style="font-size:15px;padding:3px 9px" title="Chat with ${esc(alias)}" onclick="openView({type:'chat', id:'${chatWith.id}'})">💬${chatWith.plan?' 📝':''}</button>` : ''}</div>
+        ${chatWith ? `<button class="mini" style="font-size:15px;padding:3px 9px" title="${CHAT_ON ? 'Chat with '+esc(alias) : 'Session details'}" onclick="openView({type:'chat', id:'${chatWith.id}'})">${CHAT_ON ? '💬' : '📋'}${chatWith.plan?' 📝':''}</button>` : ''}</div>
         <div class="tiny">${up.length} upcoming · ${done.length} done</div></div>
       ${canCancel ? `<button class="btn sm ${del?'':'gray'}" onclick="S.overlay.delMode=!S.overlay.delMode;S.confirmCancel=null;render()">${del?'Done':'🗑 Delete'}</button>` : ''}</div>
     <div class="sectlabel">Sessions</div>
@@ -1781,7 +1790,7 @@ function tutorsHtml(course){
       ${active || f.sort ? `<button class="btn ghost sm" style="margin-top:10px" onclick="S.overlay.filter={};render()">Clear filters</button>` : ''}
     </div>` : ''}
     <div style="height:8px"></div>
-    ${tutors.length ? tutors.map(t=>tutorCard(t,course)).join('') : `<div class="empty"><div class="em">🔍</div>${all.length ? 'No tutors match — try loosening the filters.' : 'No tutors for this class yet. Ask on the Community tab, or check back soon.'}</div>`}`;
+    ${tutors.length ? tutors.map(t=>tutorCard(t,course)).join('') : `<div class="empty"><div class="em">🔍</div>${all.length ? 'No tutors match — try loosening the filters.' : 'No tutors for this class yet. '+(CHAT_ON ? 'Ask on the Community tab, or check back soon.' : 'Check back soon.')}</div>`}`;
 }
 
 // Tutor side: the students taking this class, and a way to offer them help.
@@ -1909,6 +1918,7 @@ function inQuietHours(now=new Date()){
 const quietNote = () => `<div class="card tiny" style="text-align:center;border-color:#f3d9a0;background:#fff8e8">🔕 Messaging is off during the school day (${minLabel(quietHours().start)}–${minLabel(quietHours().end)}). You can read; sending opens again at ${minLabel(quietHours().end)}.</div>`;
 let groupTimer=null;
 function renderGroupChat(c){
+  if(!CHAT_ON) return renderChatSoon(c);
   const id=S.overlay.id, isMain=String(id).startsWith('main:');
   const g = isMain ? { id, course:id.slice(5), name:'Everyone in '+id.slice(5), status:'active', main:true } : (S.groups||[]).find(x=>x.id===id);
   if(!g){ closeView(); return; }
@@ -1976,6 +1986,7 @@ function groupHeaderHtml(g){
     </div>`;
 }
 async function createGroup(course, btn){
+  if(!CHAT_ON) return;
   const name=($('gp_name').value||'').trim(); let tid=$('gp_tutor').value; if(!name){ $('gp_name').focus(); return; } if(!tid) return;
   const self = tid==='me'; if(self) tid=A.user.id;
   const t=self ? null : findTutor(tid); btn.disabled=true; btn.textContent=self?'Starting…':'Asking…';
@@ -2009,6 +2020,7 @@ function leaveGroup(id){ sbFetch('/rest/v1/sl_group_members?group_id=eq.'+id+'&u
 function closeGroup(id){ if(!confirm('Close this study group? Its posts stay, but nobody can post any more.')) return; sbFetch('/rest/v1/sl_groups?id=eq.'+id, { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ status:'closed' }) }).then(loadData).then(()=>{ if(S.overlay) S.overlay.group=null; render(); }).catch(e=>toast(e.message)); }
 
 function boardHtml(course){
+  if(!CHAT_ON) return chatSoonHtml();
   const me=A.user.id, sel=S.overlay.group||null, g=sel ? groupsFor(course).find(x=>x.id===sel) : null;
   if(g){ openView({type:'groupChat', id:g.id}); return ''; }
   return groupsHtml(course);
@@ -2597,7 +2609,7 @@ function otherSide(r){
 }
 function actsHtml(r){
   return `<div class="acts">
-    <button onclick="openView({type:'chat', id:'${r.id}'})">💬 Chat with ${esc(otherSide(r).alias)}${r.plan?' · 📝 plan':''}</button>
+    <button onclick="openView({type:'chat', id:'${r.id}'})">${CHAT_ON ? '💬 Chat with '+esc(otherSide(r).alias) : '📋 Session details'}${r.plan?' · 📝 plan':''}</button>
     <button onclick="openView({type:'retime', id:'${r.id}'})">🕒 Suggest another time</button></div>`;
 }
 function renderRetime(c){
@@ -2613,7 +2625,7 @@ function renderRetime(c){
         <div class="field" style="flex:1;margin:0"><label>Time</label><select id="rt_time" onchange="checkRetime()">${SESSION_SLOTS.filter(slotShown).map(x=>`<option value="${x.label}" ${x.label===(splitOptions(r.time)[0]||'3:30–4:30 PM')?'selected':''}>${x.group}${x.period?' (period '+x.period+')':''} · ${x.label}</option>`).join('')}</select></div>
       </div>
       <div id="rt_ok" class="tiny" style="margin-top:8px"></div>
-      <div class="field" style="margin:12px 0 0"><label>Message (optional)</label><input id="rt_msg" placeholder="e.g. I have practice Thursday — does Friday work?"></div>
+      <div class="field" style="margin:12px 0 0${CHAT_ON ? '' : ';display:none'}"><label>Message (optional)</label><input id="rt_msg" placeholder="e.g. I have practice Thursday — does Friday work?"></div>
     </div>
     <div style="margin-top:14px"><button class="btn" id="rt_send" onclick="sendRetime()">Send to ${esc(o.alias)}</button></div>
     <p class="tiny" style="text-align:center;margin-top:10px">${o.iAmTutor ? 'They accept it or suggest another time.' : 'Your tutor accepts it or suggests another time.'}</p>`;
@@ -2643,6 +2655,7 @@ async function sendRetime(){
 
 let chatTimer=null;
 function sendMessage(requestId, body){
+  if(!CHAT_ON) return Promise.resolve();
   return sbFetch('/rest/v1/sl_messages', { method:'POST', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ request_id:requestId, sender_id:A.user.id, body }) });
 }
 async function loadChat(id){
@@ -2673,13 +2686,13 @@ function renderChat(c){
     <button class="back" onclick="closeView()">‹ Back</button>
     <div class="row" style="margin-bottom:10px">${avatarDot(initials(o.alias), S.presence && S.presence[r.id], 'background:'+courseColor(r.course))}
       <div><h2 class="title" style="margin:0">${esc(o.alias)}</h2><div class="tiny">${esc(r.course)} · ${esc(fmtDate(r.date))} ${esc(r.time||'')}</div></div></div>
-    ${modNoticeHtml()}
+    ${CHAT_ON ? modNoticeHtml() : ''}
     ${sessionPlanHtml(r)}
-    <div class="chatwrap" style="height:calc(100vh - 420px)"><div class="card chatcard"><div class="chat" id="chatbox"><div class="tiny" style="text-align:center;padding:10px">Loading…</div></div></div>
+    ${!CHAT_ON ? `<div class="card">${chatSoonHtml('For now, use the buttons below to change the time or place, or add a plan.')}</div>` : `<div class="chatwrap" style="height:calc(100vh - 420px)"><div class="card chatcard"><div class="chat" id="chatbox"><div class="tiny" style="text-align:center;padding:10px">Loading…</div></div></div>
     ${inQuietHours() ? quietNote() : `<div class="composer">
       <input id="chat_in" maxlength="1000" placeholder="Message ${esc(o.alias)}…" onkeydown="if(event.key==='Enter')sendChat()">
       <button class="btn sm" onclick="sendChat()">Send</button>
-    </div>`}</div>
+    </div>`}</div>`}
     <div class="acts">
       ${r.status==='pending' && o.iAmTutor ? `<button onclick="respondRequest('${r.id}',true)">✅ Accept</button>` : r.status==='offered' && !o.iAmTutor ? `<button onclick="respondOffer('${r.id}',true)">✅ Accept</button>` : ''}
       <button onclick="openView({type:'retime', id:'${r.id}'})">🕒 Suggest another time</button>
@@ -2688,6 +2701,7 @@ function renderChat(c){
     </div>
     ${S.overlay.place ? placePickHtml(r) : ''}
     <p class="tiny" style="margin:8px 2px">🔒 Keep it to scheduling and schoolwork. Don't share phone numbers, social media or where you live.</p>`;
+  if(!CHAT_ON) return;
   if(S.chat && S.chat.id===r.id) drawChat();
   loadChat(r.id);
   clearInterval(chatTimer);
@@ -3183,6 +3197,7 @@ function completeSession(id, early){
 
 /* -------- COMMUNITY -------- */
 function renderCommunity(c){
+  if(!CHAT_ON) return renderChatSoon(c);
   // The boards follow the side you are on: classes you take on the Tutee
   // side, classes you tutor on the Tutor side.
   const tutorSide = S.mode==='tutor';
@@ -3224,6 +3239,7 @@ function addReply(postId, course){
   sendPost(course, txt, postId);
 }
 function sendPost(course, body, parent_id){
+  if(!CHAT_ON) return Promise.resolve();
   if(inQuietHours()){ toast('Messaging is off during the school day.'); return Promise.resolve(); }
   const group_id = S.overlay && S.overlay.group ? S.overlay.group : null;
   return sbFetch('/rest/v1/sl_posts', { method:'POST', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ course, body, parent_id, author_id:A.user.id, author_alias:currentAlias(), ...(group_id ? { group_id } : {}) }) })
@@ -3383,7 +3399,7 @@ function renderSetup(c){
       ${nav(0, 'Next', 'S.setup.step=2;render()', !st.grade)}`;
   } else if(step===2){
     body = `<h2>${hasGrade() ? 'What are you taking this year?' : 'Welcome, '+esc(A.profile.student_alias)}</h2>
-      <div class="lead">${hasGrade() ? 'Tap every class. These fill your sidebar and your Community page.' : 'Which classes do you want to follow? These fill your sidebar and Community page. Skip if none.'}</div>
+      <div class="lead">${hasGrade() ? 'Tap every class. These fill your sidebar.' : 'Which classes do you want to follow? These fill your sidebar. Skip if none.'}</div>
       ${chipsFor(c=>st.taking.includes(c), 'setupToggleTaking')}
       ${nav(1, st.taking.length ? 'Next · '+st.taking.length+' class'+(st.taking.length===1?'':'es') : 'Next', 'S.setup.step=3;render()', false)}`;
   } else if(step===3){
@@ -4492,7 +4508,7 @@ async function loadData(){
     sbFetch('/rest/v1/sl_requests?select=*&or=(student_id.eq.'+me+',tutor_id.eq.'+me+')&order=created_at.desc'),
     sbFetch('/rest/v1/sl_events?select=*&user_id=eq.'+me+'&order=date'),
     sbFetch('/rest/v1/sl_tutors?select=*'),
-    sbFetch('/rest/v1/sl_posts?select=*&order=created_at.desc&limit=500'),
+    CHAT_ON ? sbFetch('/rest/v1/sl_posts?select=*&order=created_at.desc&limit=500') : Promise.resolve([]),
     sbFetch('/rest/v1/sl_grades?select=id,course,grade,year,status,reviewed_at&user_id=eq.'+me),
     isStaff() ? sbFetch('/rest/v1/sl_grades?select=user_id&status=eq.pending') : Promise.resolve([]),
     sbFetch('/rest/v1/sl_materials?select=*&order=created_at.desc&limit=500'),
@@ -4500,14 +4516,14 @@ async function loadData(){
     sbFetch('/rest/v1/sl_request_presence?select=*'),
     sbFetch('/rest/v1/sl_people?select=*'),
     isAdmin() ? sbFetch('/rest/v1/sl_requests?select=*&order=created_at.desc&limit=500') : Promise.resolve([]),
-    sbFetch('/rest/v1/sl_messages?select=id,request_id,sender_id,body,created_at&sender_id=neq.'+me+'&order=created_at.desc&limit=60').catch(()=>[]),
+    CHAT_ON ? sbFetch('/rest/v1/sl_messages?select=id,request_id,sender_id,body,created_at&sender_id=neq.'+me+'&order=created_at.desc&limit=60').catch(()=>[]) : Promise.resolve([]),
     sbFetch('/rest/v1/sl_settings?select=key,value').catch(()=>[]),
     sbFetch('/rest/v1/sl_groups?select=*&order=created_at').catch(()=>null),
     sbFetch('/rest/v1/sl_group_members?select=*').catch(()=>[]),
     sbFetch('/rest/v1/sl_ratings?select=*'+(isStaff()?'':'&rater_id=eq.'+me)).catch(()=>[]),
     isStaff() ? sbFetch('/rest/v1/sl_reports?select=*&status=eq.open&order=created_at.desc').catch(()=>[]) : Promise.resolve([]),
     isStaff() ? sbFetch('/rest/v1/sl_grades?select=*').catch(()=>[]) : Promise.resolve([]),
-    sbFetch('/rest/v1/sl_availability?select=*&order=recurring.desc,weekday,date,start_min'),
+    sbFetch('/rest/v1/sl_availability_shared?select=*&order=recurring.desc,weekday,date,start_min'),
     // Your own check-ins (to know when to ask again); administrators read the last two weeks.
     sbFetch('/rest/v1/sl_checkins?select=*'+(isStaff() ? '&created_at=gte.'+encodeURIComponent(new Date(Date.now()-14*86400000).toISOString()) : '&user_id=eq.'+me)+'&order=created_at.desc&limit=300').catch(()=>[]),
     sbFetch('/rest/v1/sl_help_wanted?select=*').catch(()=>[]),
