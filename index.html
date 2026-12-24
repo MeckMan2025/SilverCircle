@@ -101,7 +101,8 @@
   .cols{display:grid; grid-template-columns:1fr; gap:16px}
   @media (min-width:760px){ .cols{grid-template-columns:3fr 2fr} .cols.even{grid-template-columns:1fr 1fr} }
   /* Side-by-side cards end on the same line, whichever list is longer */
-  .cols.even > div{display:flex; flex-direction:column}
+  .cols.even{row-gap:0}
+  .cols.even > div{display:flex; flex-direction:column; min-width:0}
   .cols.even > div > .card:last-child{flex:1}
 
   /* Calendar */
@@ -220,7 +221,7 @@
   }
 
   /* Home: this week at a glance, and the two session columns */
-  .week{display:grid; grid-template-columns:repeat(7,1fr); gap:6px}
+  .week{display:grid; grid-template-columns:repeat(7,1fr); gap:6px; margin-bottom:16px}
   .wday{background:#fff; border:1px solid var(--line); border-radius:12px; padding:8px 6px 7px; min-height:86px; cursor:pointer; text-align:center; font:inherit; color:var(--ink); display:flex; flex-direction:column; gap:4px; min-width:0}
   .wday:hover{border-color:#cdd7f3}
   .wday .dn{font-size:10px; font-weight:800; letter-spacing:.5px; text-transform:uppercase; color:var(--muted)}
@@ -297,7 +298,7 @@
   .hero .k{font-size:11px; font-weight:800; letter-spacing:.6px; text-transform:uppercase; color:var(--muted)}
   .hero .big{font-size:20px; font-weight:800; margin-top:2px}
   .hero .sub{font-size:13px; color:#555; font-weight:600; margin-top:2px}
-  .pride{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+  .pride{display:grid; grid-template-columns:1fr 1fr; gap:16px}
   .pride .p{background:#fff; border:1px solid var(--line); border-radius:16px; padding:14px; text-align:center}
   .pride .p .n{font-size:28px; font-weight:900; background:linear-gradient(90deg,var(--blue-d),var(--purple)); -webkit-background-clip:text; color:transparent}
   .pride .p .l{font-size:12px; color:var(--muted); font-weight:700}
@@ -1127,7 +1128,7 @@ function tutorDashboard(){
   const away = awayBlocks();
   const helped = new Set(S.incoming.filter(r=>r.status==='done').map(r=>r.student_id)).size;
   return `
-    <div class="pride" style="margin-top:4px">
+    <div class="pride">
       <div class="p"><div class="n">${helped}</div><div class="l">student${helped===1?'':'s'} helped</div></div>
       <div class="p" style="cursor:pointer" onclick="openView({type:'hours'})" title="See every session"><div class="n">${hoursLabel(S.hours)}</div><div class="l">service hours earned ›</div></div>
     </div>
@@ -1138,7 +1139,7 @@ function tutorDashboard(){
 
     ${urgent.length ? `<div class="sectlabel">🆘 Help needed now</div><div class="card">${urgent.map(p=>`<div class="listrow urgent" style="padding-left:8px" onclick="openView({type:'course',course:'${esc(p.course)}',sec:'community'})"><span class="t" style="font-weight:700">${esc(p.author_alias)}: “${esc(p.body.length>80?p.body.slice(0,80)+'…':p.body)}”</span><span class="r">${esc(p.course)} · reply ›</span></div>`).join('')}</div>` : ''}
 
-    <div class="cols even" style="margin-top:6px">
+    <div class="cols even">
       <div>
         <div class="sectlabel">This week's sessions</div>
         <div class="card">${sessions.length ? sessionsByStudent(sessions.map(x=>findReq(x.id)).filter(Boolean)).map(g=>studentCardHtml(g, true)).join('') : `<div class="tiny" style="text-align:center;padding:8px">Nothing booked this week.</div>`}</div>
@@ -1154,7 +1155,7 @@ function tutorDashboard(){
       </div>
     </div>
 
-    <div class="cols even" style="margin-top:6px">
+    <div class="cols even" style="${CHAT_ON ? '' : 'grid-template-columns:1fr'}">
       <div>
         <div class="sectlabel">Classes you tutor</div>
         <div class="card">${tutorClassBox(myCourses)}</div>
