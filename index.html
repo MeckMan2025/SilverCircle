@@ -2686,7 +2686,7 @@ function modNoticeHtml(){
   if(off || S.modSeen) return '';
   return `<div class="card" style="border-color:#f3dcb4;background:#fffaf1;margin-bottom:10px">
     <div style="font-weight:800">🛡️ Messages are moderated</div>
-    <div class="tiny" style="margin:2px 0 8px">The board and administrators can read chats to keep everyone safe. Keep it to scheduling and schoolwork.</div>
+    <div class="tiny" style="margin:2px 0 8px">School administrators can read chats to keep everyone safe. Keep it to scheduling and schoolwork.</div>
     <div class="row" style="gap:8px"><button class="btn sm" onclick="S.modSeen=true;render()">Got it</button>
       <button class="btn ghost sm" onclick="try{localStorage.setItem(MOD_OFF,'1')}catch{};render()">Don't show again</button></div></div>`;
 }
@@ -3092,7 +3092,7 @@ const CHECKINS_SEEN='sc-checkins-seen';
 const flaggedCheckin = x => x.mood<=2 || !!x.note || (x.tutoring && x.tutoring<=2);
 function checkinsSeenAt(){ try { return +localStorage.getItem(CHECKINS_SEEN)||0; } catch { return 0; } }
 function notebookBtnHtml(){
-  if(!isStaff() || !ON.checkins) return '';
+  if(!isAdmin() || !ON.checkins) return '';
   const seen=checkinsSeenAt(), n=(S.checkins||[]).filter(x=>x.user_id!==A.user.id && flaggedCheckin(x) && new Date(x.created_at).getTime()>seen).length;
   return `<button class="bell" style="margin-right:6px" onclick="S.notifOpen=false;S.issueOpen=false;openView({type:'checkins'})" aria-label="Check-ins notebook" title="Check-ins">📓${n?`<span class="n">${n>9?'9+':n}</span>`:''}</button>`;
 }
@@ -3697,9 +3697,9 @@ function renderAdminHub(c){
   c.innerHTML = `
     <h2 class="title">${A.profile.role==='board' ? 'Board' : 'Administration'}</h2>
     <div class="lead">Tools for ${A.profile.role==='board' ? 'the board and administrators' : 'administrators'}.</div>
-    ${tile('admin-grades','✅','People to check', S.pendingGrades ? S.pendingGrades+' waiting' : 'Nothing waiting', S.pendingGrades)}
+    ${isAdmin() ? tile('admin-grades','✅','People to check', S.pendingGrades ? S.pendingGrades+' waiting' : 'Nothing waiting', S.pendingGrades) : ''}
     ${tile('admin-requests','📋','All requests','Every tutoring request in the school')}
-    ${tile('admin-team','🛡️','Members','Approve people, join codes, levels')}
+    ${tile('admin-team','🛡️','Members',isAdmin() ? 'Approve people, join codes, levels' : 'Add students and hand out join codes')}
     ${tile('admin-need','📊','Tutor need','Where students need help and there are too few tutors', needGapCount())}`;
 }
 // High-need classes: the badge on the Tutor need button.
@@ -3736,7 +3736,7 @@ function adminButtonHtml(){
 // Grade checks: every grade a tutor has claimed, waiting on someone with
 // access to school records. Real names show here and nowhere else.
 async function renderAdminGrades(c){
-  if(!isStaff()) return go('home');
+  if(!isAdmin()) return go('home');
   if(c.dataset.page !== 'Grade checks') c.innerHTML = '<h2 class="title">People to check</h2><div class="lead">Loading…</div>';
   let rows;
   try { rows = await sbFetch('/rest/v1/sl_grades?select=*,who:sl_profiles!sl_grades_user_id_fkey(real_name,grade_level,student_alias,tutor_alias,last_seen_at)&order=created_at'); }
@@ -3898,12 +3898,13 @@ async function renderAdminTeam(c){
   const myEmail = ((A.user && A.user.email) || '').toLowerCase();
   const signedUp = {}; people.forEach(p => { signedUp[p.id] = p; });
   const q = (S.memberQuery || '').toLowerCase();
-  const LEVELS = [['student','Student'],['admin','Administrator'],['board','Board']];
+  // The board only manages students; the school sets levels.
+  const LEVELS = isAdmin() ? [['student','Student'],['admin','Administrator'],['board','Board']] : [['student','Student']];
   const inp = 'padding:10px 12px;border:1.5px solid #e5e2f0;border-radius:11px;font:inherit;font-size:14px;background:#fff';
   // A quiet row: avatar, name, level, status. The pencil opens everything else.
   const row = s => {
     const me = s.email.toLowerCase()===myEmail;
-    const open = !!S.membersEdit;
+    const open = !!S.membersEdit && (isAdmin() || s.role==='student');
     return `<div class="card mrow" data-email="${esc(s.email)}" style="${open?'':'cursor:pointer'}" ${open?'':`onclick="openView({type:'member', email:'${esc(s.email)}'})"`}>
       ${s.joined ? avatarDot(initials(s.real_name || s.email), s.seen, 'background:'+(s.role==='board'?'var(--purple)':s.role==='admin'?'var(--blue-d)':courseColor(''))) : `<div class="avatar" style="background:${s.role==='board'?'var(--purple)':s.role==='admin'?'var(--blue-d)':courseColor('')}">${initials(s.real_name || s.email)}</div>`}
       <div class="info">
@@ -3965,13 +3966,13 @@ async function renderAdminTeam(c){
         <input id="mb_name" placeholder="Full name" style="flex:1;min-width:160px;${inp}">
         <input id="mb_email" type="email" placeholder="Email they will sign in with" style="flex:2;min-width:220px;${inp}" onkeydown="if(event.key==='Enter')addMember()">
         <select id="mb_grade" style="flex:0 0 110px;${inp}"><option value="">Grade</option>${[6,7,8,9,10,11,12].map(g=>`<option value="${g}">Grade ${g}</option>`).join('')}</select>
-        <select id="mb_role" style="flex:0 0 150px;${inp}"><option value="student">Student</option><option value="admin">Administrator</option><option value="board">Board</option></select>
+        <select id="mb_role" style="flex:0 0 150px;${inp}">${LEVELS.map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select>
         <button class="btn sm" id="mb_add" onclick="addMember()">Add</button>
       </div>
     </div>` : ''}
     <div class="row" style="gap:10px;margin:14px 0 16px;flex-wrap:wrap;align-items:stretch">
       ${bigBtn('board','🏛️','Board', list.filter(s=>s.role==='board').length, ON.online ? list.filter(s=>s.role==='board' && isOnline(s.seen)).length+' online' : '')}
-      ${bigBtn('admin','🛡️','Administrators', list.filter(s=>s.role==='admin').length, ON.online ? list.filter(s=>s.role==='admin' && isOnline(s.seen)).length+' online' : '')}
+      ${!isAdmin() ? '' : bigBtn('admin','🛡️','Administrators', list.filter(s=>s.role==='admin').length, ON.online ? list.filter(s=>s.role==='admin' && isOnline(s.seen)).length+' online' : '')}
       ${bigBtn('students','🎓','Students', allStudents.length, ON.online ? counts.online+' online' : '')}
     </div>
     ${view==='board' ? staffList('board') : view==='admin' ? staffList('admin') : `
@@ -4523,7 +4524,7 @@ async function loadData(){
     sbFetch('/rest/v1/sl_tutors?select=*'),
     CHAT_ON ? sbFetch('/rest/v1/sl_posts?select=*&order=created_at.desc&limit=500') : Promise.resolve([]),
     sbFetch('/rest/v1/sl_grades?select=id,course,grade,year,status,reviewed_at&user_id=eq.'+me),
-    isStaff() ? sbFetch('/rest/v1/sl_grades?select=user_id&status=eq.pending') : Promise.resolve([]),
+    isAdmin() ? sbFetch('/rest/v1/sl_grades?select=user_id&status=eq.pending') : Promise.resolve([]),
     ON.materials ? sbFetch('/rest/v1/sl_materials?select=*&order=created_at.desc&limit=500') : Promise.resolve([]),
     sbFetch('/rest/v1/sl_class_students?select=*'),
     sbFetch('/rest/v1/sl_request_presence?select=*'),
@@ -4533,12 +4534,12 @@ async function loadData(){
     sbFetch('/rest/v1/sl_settings?select=key,value').catch(()=>[]),
     sbFetch('/rest/v1/sl_groups?select=*&order=created_at').catch(()=>null),
     sbFetch('/rest/v1/sl_group_members?select=*').catch(()=>[]),
-    !ON.ratings ? Promise.resolve([]) : sbFetch('/rest/v1/sl_ratings?select=*'+(isStaff()?'':'&rater_id=eq.'+me)).catch(()=>[]),
+    !ON.ratings ? Promise.resolve([]) : sbFetch('/rest/v1/sl_ratings?select=*'+(isAdmin()?'':'&rater_id=eq.'+me)).catch(()=>[]),
     isStaff() ? sbFetch('/rest/v1/sl_reports?select=*&status=eq.open&order=created_at.desc').catch(()=>[]) : Promise.resolve([]),
-    isStaff() ? sbFetch('/rest/v1/sl_grades?select=*').catch(()=>[]) : Promise.resolve([]),
+    isAdmin() ? sbFetch('/rest/v1/sl_grades?select=*').catch(()=>[]) : Promise.resolve([]),
     sbFetch('/rest/v1/sl_availability_shared?select=*&order=recurring.desc,weekday,date,start_min'),
     // Your own check-ins (to know when to ask again); administrators read the last two weeks.
-    !ON.checkins ? Promise.resolve([]) : sbFetch('/rest/v1/sl_checkins?select=*'+(isStaff() ? '&created_at=gte.'+encodeURIComponent(new Date(Date.now()-14*86400000).toISOString()) : '&user_id=eq.'+me)+'&order=created_at.desc&limit=300').catch(()=>[]),
+    !ON.checkins ? Promise.resolve([]) : sbFetch('/rest/v1/sl_checkins?select=*'+(isAdmin() ? '&created_at=gte.'+encodeURIComponent(new Date(Date.now()-14*86400000).toISOString()) : '&user_id=eq.'+me)+'&order=created_at.desc&limit=300').catch(()=>[]),
     !ON.checkins ? Promise.resolve([]) : sbFetch('/rest/v1/sl_help_wanted?select=*').catch(()=>[]),
   ]);
   const fixC = rows => (rows||[]).map(r => r && r.course ? { ...r, course: canon(r.course) } : r);
