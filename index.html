@@ -995,7 +995,7 @@ function renderHome(c){
       <div class="lead">${new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</div></div>
     </div>`;
   // The week's calendar comes first on both the student and tutor home.
-  c.innerHTML = head + weekHeadHtml() + weekStrip() + (S.mode==='tutor' && S.me.isTutor ? '' : yourClassesHtml()) + scheduleNudgeHtml() + eighthNudgeHtml() + checkinPromptHtml() + ratePromptHtml() + (S.mode==='tutor' && S.me.isTutor ? tutorDashboard() : helpNowHtml());
+  c.innerHTML = head + weekHeadHtml() + weekStrip() + (S.mode==='tutor' && S.me.isTutor ? '' : yourClassesHtml()) + scheduleNudgeHtml() + checkinPromptHtml() + ratePromptHtml() + (S.mode==='tutor' && S.me.isTutor ? tutorDashboard() : helpNowHtml());
 }
 
 // The administrator's home: what is waiting, where the gaps are, who is
@@ -2462,7 +2462,8 @@ const eighthOf = userId => ((planOf(userId)||{}).eighth) || '';
 const eighthSlot = () => SESSION_SLOTS.find(x=>x.group==='8th period') || { start:885, end:930 };
 // Blocked only for someone who said they have a class then (or whose older
 // schedule shows one). Not answered yet still counts as possible: the other
-// person has to accept, and the home screen asks for the answer.
+// person has to accept. Setup asks for the answer, and so does the Account page
+// for schedules saved before the question existed.
 const eighthBusy = userId => eighthOf(userId)==='Class' || (!eighthOf(userId) && (S.availability||[]).some(b=>b.user_id===userId && isClassBlock(b) && !isPlanBlock(b) && b.start_min<eighthSlot().end && b.end_min>eighthSlot().start+10));
 const slotShown = x => x.group==='8th period' ? !!A.user && !eighthBusy(A.user.id) : x.group!=='Study hall' || myStudyPeriods().has(x.period);
 // The draft is { periods:{ '1':'Algebra 2', '2':'Study hall', … }, lunch:'B lunch' }.
@@ -3368,6 +3369,7 @@ function renderProfile(c){
         <div style="flex:1"><div style="font-weight:800;font-size:17px">${esc(A.profile.student_alias)}</div>
         <div class="tiny">${A.profile.tutor_alias ? 'Tutoring as '+esc(A.profile.tutor_alias)+' · ' : ''}${hasGrade() ? (me.isTutor?'Tutor + Student':'Student')+' · Grade '+me.grade : (A.profile.role==='board'?'Board':'Administrator')} ${roleBadge(A.profile.role)}</div></div></div>
     </div>
+    ${eighthNudgeHtml()}
     ${bioCardHtml()}
 
     ${me.isTutor ? `
