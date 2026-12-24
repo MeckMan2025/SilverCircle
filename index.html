@@ -3709,6 +3709,27 @@ async function finishTutor(){
 /* -------- ADMINISTRATION (admin + board) -------- */
 // One place for the staff tools, reached from a button on the home screen and
 // the profile page rather than the sidebar.
+// Totals across the school for the top of the Board page. Tutors are members
+// who list a class to tutor, tutees are members taking a class (someone can be
+// both), and hours are completed sessions only.
+let boardHoursAt = 0;
+function boardStatsHtml(){
+  const me=A.user.id;
+  const tutors=new Set((S.tutors||[]).map(t=>t.id)); if(S.me.isTutor) tutors.add(me);
+  const tutees=new Set((S.roster||[]).map(r=>r.user_id)); if(S.myClasses.length) tutees.add(me);
+  if(Date.now()-boardHoursAt > 30000){
+    boardHoursAt=Date.now();
+    sbFetch('/rest/v1/sl_requests?select=*&status=eq.done')
+      .then(rows=>{ S.boardHours=hoursOf((rows||[]).filter(x=>x.status==='done')); if(S.tab==='admin' && !S.overlay) render(); })
+      .catch(()=>{ boardHoursAt=0; });
+  }
+  const st=(n,l,col)=>`<div class="stat"><div class="n" style="color:${col}">${n}</div><div class="l">${l}</div></div>`;
+  return `<div class="statgrid">
+      ${st(S.boardHours===undefined ? '…' : hoursLabel(S.boardHours), 'tutoring hours', 'var(--green)')}
+      ${st(tutors.size, tutors.size===1?'tutor':'tutors', 'var(--blue-d)')}
+      ${st(tutees.size, tutees.size===1?'tutee':'tutees', 'var(--purple)')}
+    </div>`;
+}
 function renderAdminHub(c){
   if(!isStaff()) return go('home');
   const tile = (tab, em, title, sub, badge) => `<div class="card row" style="cursor:pointer" onclick="go('${tab}')">
@@ -3720,6 +3741,7 @@ function renderAdminHub(c){
   c.innerHTML = `
     <h2 class="title">${A.profile.role==='board' ? 'Board' : 'Administration'}</h2>
     <div class="lead">Tools for ${A.profile.role==='board' ? 'the board and administrators' : 'administrators'}.</div>
+    ${boardStatsHtml()}
     ${isAdmin() ? tile('admin-grades','✅','People to check', S.pendingGrades ? S.pendingGrades+' waiting' : 'Nothing waiting', S.pendingGrades) : ''}
     ${tile('admin-requests','📋','All requests','Every tutoring request in the school')}
     ${tile('admin-team','🛡️','Members',isAdmin() ? 'Approve people, join codes, levels' : 'Add students and hand out join codes')}
