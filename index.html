@@ -3961,30 +3961,34 @@ async function renderAdminTeam(c){
   const LEVELS = [['student','Student'],['board','Board']].concat(isAdmin() ? [['admin','Administrator']] : []);
   const ADD_LEVELS = isAdmin() ? LEVELS : LEVELS.slice(0,1);
   const inp = 'padding:10px 12px;border:1.5px solid #e5e2f0;border-radius:11px;font:inherit;font-size:14px;background:#fff';
-  // A quiet row: avatar, name, level, status. The pencil opens everything else.
+  // A quiet row: avatar, name, level, status. Edit opens that one person only.
   const row = s => {
     const me = s.email.toLowerCase()===myEmail;
-    const open = !!S.membersEdit && (isAdmin() || s.role!=='admin');
     const full = isAdmin() || s.role==='student';   // the board only sets a board member's role
+    const canEdit = full || (s.role==='board' && !me);
+    const open = canEdit && S.memberEdit===s.email;
+    const d = open ? (S.memDraft = S.memDraft || { name:s.real_name||'', grade:String(s.grade_level||''), email:s.email, role:s.role }) : null;
     return `<div class="card mrow" data-email="${esc(s.email)}" style="${open?'':'cursor:pointer'}" ${open?'':`onclick="openView({type:'member', email:'${esc(s.email)}'})"`}>
       ${s.joined ? avatarDot(initials(s.real_name || s.email), s.seen, 'background:'+(s.role==='board'?'var(--purple)':s.role==='admin'?'var(--blue-d)':courseColor(''))) : `<div class="avatar" style="background:${s.role==='board'?'var(--purple)':s.role==='admin'?'var(--blue-d)':courseColor('')}">${initials(s.real_name || s.email)}</div>`}
       <div class="info">
         <div style="font-weight:800">${esc(s.real_name || s.email)}${me?' <span class="tiny">(you)</span>':''} ${roleBadge(s.role)} ${s.joined ? seenHtml(s.seen) : ''}</div>
         <div class="tiny">${s.joined ? esc(s.email) : 'Not signed up yet · code <b>'+esc(s.join_code||'—')+'</b>'}${s.grade_level?' · Grade '+s.grade_level:''}</div>
       </div>
+      ${canEdit ? `<button class="mini" style="margin-left:auto" onclick="event.stopPropagation();editMember(${open?'null':`'${esc(s.email)}'`})">${open?'Close':'Edit'}</button>` : ''}
       ${open ? `<div class="medit" style="flex-direction:column;align-items:stretch;gap:10px;padding-top:10px;border-top:1px solid var(--line)">
         <div class="row" style="gap:8px;flex-wrap:wrap">
-          ${!full ? '<div style="flex:1"></div>' : `<input id="me_name_${s.email.replace(/\W/g,'_')}" value="${esc(s.real_name)}" placeholder="Full name" style="flex:2;min-width:160px;${inp}">
-          <select id="me_grade_${s.email.replace(/\W/g,'_')}" style="flex:0 0 120px;${inp}"><option value="">No grade</option>${GRADE_LEVELS.map(g=>`<option value="${g}" ${s.grade_level===g?'selected':''}>Grade ${g}</option>`).join('')}</select>
-          <input id="me_email_${s.email.replace(/\W/g,'_')}" type="email" value="${esc(s.email)}" placeholder="Email" style="flex:2;min-width:200px;${inp}">`}
-          <select class="lvl" style="flex:0 0 150px;${inp}" ${me?'disabled title="Another administrator or board member changes your level"':''} onchange="setMemberLevel('${esc(s.email)}', this.value, this)">
-            ${LEVELS.map(([v,l])=>`<option value="${v}" ${s.role===v?'selected':''}>${l}</option>`).join('')}
+          ${!full ? '<div style="flex:1"></div>' : `<input id="me_name" aria-label="Full name" value="${esc(d.name)}" oninput="S.memDraft.name=this.value" placeholder="Full name" style="flex:2;min-width:160px;${inp}">
+          <select id="me_grade" aria-label="Grade" onchange="S.memDraft.grade=this.value" style="flex:0 0 120px;${inp}"><option value="">No grade</option>${GRADE_LEVELS.map(g=>`<option value="${g}" ${d.grade===String(g)?'selected':''}>Grade ${g}</option>`).join('')}</select>
+          <input id="me_email" aria-label="Email" type="email" value="${esc(d.email)}" oninput="S.memDraft.email=this.value;memberHint('${esc(s.email)}')" placeholder="Email" style="flex:2;min-width:200px;${inp}">`}
+          <select class="lvl" id="me_role" aria-label="Role" style="flex:0 0 150px;${inp}" ${me?'disabled title="Another administrator or board member changes your level"':''} onchange="S.memDraft.role=this.value;memberHint('${esc(s.email)}')">
+            ${LEVELS.map(([v,l])=>`<option value="${v}" ${d.role===v?'selected':''}>${l}</option>`).join('')}
           </select>
-          ${full ? `<button class="btn sm" onclick="saveMember('${esc(s.email)}')">Save</button>` : ''}
+          <button class="btn sm" id="me_save" onclick="saveMember('${esc(s.email)}', '${s.role}', ${full})">Save</button>
         </div>
+        <div class="tiny" id="me_hint" data-role="${s.role}" style="color:var(--blue-d);font-weight:800">${memberHintText(s.email, s.role)}</div>
         <div class="tiny">${full ? '' : esc(s.email)}${s.joined ? (full?'Signed up ':' · signed up ') + esc(new Date(s.joined).toLocaleDateString()) : ''}${s.added_by_alias?' · added by '+esc(s.added_by_alias):''}</div>
         <div class="row" style="gap:8px;flex-wrap:wrap">
-          ${s.joined ? (full && !me ? `<button class="mini" onclick="passwordCode('${esc(s.email)}')">Reset password</button>${resetCodes[s.email] ? `<button class="mini" onclick="copyCode('${resetCodes[s.email]}', this)">Copy code ${resetCodes[s.email]}</button><span class="tiny">Give this to them in person. On the sign-in page they tap Forgotten password, then “I have a code”. It works once, for 7 days.</span>` : ''}` : '') : `<button class="mini" title="Copy the join code" onclick="copyCode('${esc(s.join_code||'')}', this)">Copy code ${esc(s.join_code||'—')}</button><button class="mini" onclick="newCode('${esc(s.email)}')">New code</button>`}
+          ${s.joined ? (full && !me ? `<button class="mini" onclick="passwordCode('${esc(s.email)}')">Reset password</button>${resetCodes[s.email] ? `<button class="mini" onclick="copyCode('${resetCodes[s.email]}', this)">Copy code ${resetCodes[s.email]}</button><span class="tiny">Give this to them in person. On the sign-in page they tap Forgotten password, then “I have a code”. It works once, for 7 days. Their old password works until then.</span>` : ''}` : '') : `<button class="mini" title="Copy the join code" onclick="copyCode('${esc(s.join_code||'')}', this)">Copy code ${esc(s.join_code||'—')}</button><button class="mini" onclick="newCode('${esc(s.email)}')">New code</button>`}
           ${me || !full ? '' : `<button class="mini danger" style="margin-left:auto" onclick="removeMember('${esc(s.email)}')">Remove</button>`}
         </div>
       </div>` : ''}
@@ -4019,7 +4023,6 @@ async function renderAdminTeam(c){
     <button class="back" onclick="go(isAdmin()?'home':'admin')">‹ ${isAdmin() ? 'Home' : A.profile.role==='board' ? 'Board' : 'Administration'}</button>
     <div class="row" style="align-items:center">
       <div style="flex:1"><h2 class="title" style="margin-bottom:0">Members</h2><div class="lead" style="margin-bottom:0">${list.length} member${list.length===1?'':'s'}${ON.online ? ` · <span class="seen on">● ${online} online</span>` : ''}</div></div>
-      <button class="btn sm ${S.membersEdit?'':'gray'}" style="width:auto;padding:10px 14px;font-size:16px;line-height:1;margin-right:6px" title="${S.membersEdit?'Done editing':'Edit members'}" onclick="S.membersEdit=!S.membersEdit;render()">${S.membersEdit?'✓':'✎'}</button>
       <button class="btn sm ${S.addMemberOpen?'gray':''}" style="width:auto;padding:10px 14px;font-size:18px;line-height:1" title="Add a member" onclick="S.addMemberOpen=!S.addMemberOpen;render()">${S.addMemberOpen?'✕':'＋'}</button>
     </div>
     ${S.addMemberOpen ? `<div class="card" style="margin-top:12px;border-color:var(--blue)">
@@ -4093,32 +4096,35 @@ function newCode(email){
 // member uses it to choose a new one themselves.
 const resetCodes = {};
 function passwordCode(email){
-  if(!confirm('Make a password reset code for '+email+'? Their current password keeps working until they use it.')) return;
   const code=makeCode();
   sbFetch('/rest/v1/sl_staff?email=eq.'+encodeURIComponent(email), { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ join_code:code, code_created_at:new Date().toISOString(), code_used_at:null }) })
     .then(function(){ resetCodes[email]=code; render(); }).catch(function(e){ toast(e.message); });
 }
-// Level, name and grade are edited on the approval row; a trigger carries the
-// change through to the person's profile if they have signed up.
-function setMemberLevel(email, role, sel){
-  const label = { student:'a student', admin:'an administrator', board:'on the board' }[role];
-  if(role!=='student' && !confirm('Make '+email+' '+(role==='board' ? 'a board member? They will see every member\u2019s real name and email.' : 'an administrator? They will see everything in SilverCircle.'))){ render(); return; }
-  sbFetch('/rest/v1/rpc/sl_set_member_role', { method:'POST', body:JSON.stringify({ p_email:email, p_role:role }) })
-    .then(function(){ toast(email+' is now '+label); render(); })
-    .catch(function(e){ toast(e.message); render(); });
+// One person is open at a time. What you change is kept in S.memDraft, so the
+// page refreshing itself never wipes it, and nothing is sent until Save.
+function editMember(email){ S.memberEdit=email; S.memDraft=null; render(); }
+function memberHintText(email, role){
+  const d=S.memDraft||{}, out=[];
+  if(d.role!==role) out.push(d.role==='board' ? 'Board members see every member\u2019s real name and email.' : d.role==='admin' ? 'Administrators see everything in SilverCircle.' : 'They will lose their current access.');
+  if(String(d.email||'').trim().toLowerCase()!==email.toLowerCase()) out.push('They will sign in with the new email.');
+  return out.length ? out.join(' ')+' Press Save to confirm.' : '';
 }
-function saveMember(email){
-  const k = email.replace(/\W/g,'_');
-  const real_name = (($('me_name_'+k)||{}).value||'').trim(), g = ($('me_grade_'+k)||{}).value||'';
-  const mail = (($('me_email_'+k)||{}).value||'').trim().toLowerCase();
-  if(!real_name){ $('me_name_'+k).focus(); return; }
-  if(!mail.includes('@')){ $('me_email_'+k).focus(); return; }
-  const moved = mail!==email.toLowerCase();
-  if(moved && !confirm('Change '+email+' to '+mail+'? They will sign in with the new address.')) return;
-  sbFetch('/rest/v1/sl_staff?email=eq.'+encodeURIComponent(email), { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ real_name, grade_level: g ? Number(g) : null }) })
-    .then(function(){ return moved ? sbFetch('/rest/v1/rpc/sl_set_member_email', { method:'POST', body:JSON.stringify({ p_email:email, p_new:mail }) }) : null; })
-    .then(function(){ toast('Saved'); render(); })
-    .catch(function(e){ toast(e.message); });
+function memberHint(email){ const h=$('me_hint'); if(h) h.textContent=memberHintText(email, h.dataset.role); }
+async function saveMember(email, role, full){
+  const d=S.memDraft, name=d.name.trim(), mail=d.email.trim().toLowerCase(), btn=$('me_save');
+  if(full && !name){ $('me_name').focus(); return toast('Add a name first.'); }
+  if(full && !mail.includes('@')){ $('me_email').focus(); return toast('That is not an email address.'); }
+  btn.disabled=true; btn.textContent='Saving…';
+  let now=email;
+  try {
+    if(full) await sbFetch('/rest/v1/sl_staff?email=eq.'+encodeURIComponent(email), { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ real_name:name, grade_level: d.grade ? Number(d.grade) : null }) });
+    if(full && mail!==email.toLowerCase()){ await sbFetch('/rest/v1/rpc/sl_set_member_email', { method:'POST', body:JSON.stringify({ p_email:email, p_new:mail }) }); now=mail; }
+    // The role goes last: once someone is on the board, the board can't edit the rest.
+    if(d.role!==role) await sbFetch('/rest/v1/rpc/sl_set_member_role', { method:'POST', body:JSON.stringify({ p_email:now, p_role:d.role }) });
+    S.memberEdit=null; S.memDraft=null;
+    toast(d.role!==role ? (name||now)+' is now '+({ student:'a student', admin:'an administrator', board:'on the board' }[d.role]) : 'Saved');
+  } catch(e){ if(S.memberEdit===email) S.memberEdit=now; toast(e.message); }
+  render();
 }
 function removeMember(email){
   if(!confirm('Remove '+email+' from SilverCircle? Their profile, sessions and sign-in will be deleted, including tutoring hours other people earned with them. This cannot be undone.')) return;
