@@ -454,6 +454,17 @@ const courseIn = c => 'course=in.(' + courseKeys(c).map(k=>'"'+encodeURIComponen
 const ALL_COURSES = DEPTS.flatMap(d => d.courses);
 const courseColor = c => (DEPTS.find(d => d.courses.includes(c))?.color) || '#7aa7f0';
 const courseEmoji = c => (DEPTS.find(d => d.courses.includes(c))?.emoji) || '📚';
+// Kickoff keeps to the basics. Everything switched off here is still in the
+// code; set one to true to bring it back. (Chat has its own switch, CHAT_ON.)
+const ON = {
+  checkins:  false,   // mood check-ins, "Wants help" and the 📓 notebook
+  ratings:   false,   // tutees rating sessions
+  money:     false,   // paid tutoring; every session counts as service hours
+  materials: false,   // shared links and notes on a class
+  online:    false,   // online dots, last seen, and the ping behind them
+  grades:    false,   // letter grades; tutors are just cleared or not (see sql/kickoff_simple.sql)
+};
+const DEF_GRADE = ON.grades ? 'A' : '';
 const gradeClass = g => g?.startsWith('A') ? 'g-A' : g?.startsWith('B') ? 'g-B' : 'g-C';
 
 // Tutors come from the sl_tutors view: alias, grade, bio and the classes they
@@ -599,7 +610,7 @@ function renderHead(){
   $('head').innerHTML = `
     <button class="menu" onclick="toggleSide(true)" aria-label="Open navigation">☰</button>
     <h1>${esc(title)}</h1>
-    <div class="right">${esc(currentAlias())} ${roleBadge(A.profile.role)}<br><span class="seen on">● Online</span>${hasGrade() ? ' · Grade '+S.me.grade : ''}</div>
+    <div class="right">${esc(currentAlias())} ${roleBadge(A.profile.role)}<br>${ON.online ? '<span class="seen on">● Online</span>'+(hasGrade() ? ' · ' : '') : ''}${hasGrade() ? 'Grade '+S.me.grade : ''}</div>
     ${notebookBtnHtml()}${bellHtml()}${issueBtnHtml()}`;
 }
 // The ! in the top right, on every screen. Anyone can tell the board and
@@ -715,12 +726,12 @@ function notifItems(){
   });
   // My grade checks
   (S.taken||[]).forEach(g=>{
-    if(g.status==='verified') out.push({ key:'grade:'+g.id+':verified', at:g.reviewed_at||g.created_at||'', ic:'🎓', t:g.course+' verified — you can tutor it', s:'Grade '+(g.grade||''), go:()=>go('profile') });
-    if(g.status==='rejected') out.push({ key:'grade:'+g.id+':rejected', at:g.reviewed_at||g.created_at||'', ic:'⚠️', t:g.course+' grade wasn\'t verified', s:'Check it on your profile', go:()=>go('profile') });
+    if(g.status==='verified') out.push({ key:'grade:'+g.id+':verified', at:g.reviewed_at||g.created_at||'', ic:'🎓', t:g.course+(ON.grades ? ' verified' : ' cleared')+' — you can tutor it', s:ON.grades ? 'Grade '+(g.grade||'') : 'See it on your profile', go:()=>go('profile') });
+    if(g.status==='rejected') out.push({ key:'grade:'+g.id+':rejected', at:g.reviewed_at||g.created_at||'', ic:'⚠️', t:g.course+(ON.grades ? ' grade wasn\'t verified' : ' wasn\'t cleared to tutor'), s:'Check it on your profile', go:()=>go('profile') });
   });
   // Staff: people waiting on a grade check
   if(isStaff()) (S.reports||[]).filter(r=>r.status==='open' && !isIssue(r)).forEach(r=>out.push({ key:'report:'+r.id, at:r.created_at, ic:'🚩', t:'A message was reported', s:(r.snapshot||'').slice(0,80), go:()=>go('home') }));
-  if(isStaff() && S.pendingGrades) out.push({ key:'admin:pending:'+S.pendingGrades, at:new Date().toISOString(), ic:'✅', t:S.pendingGrades+' '+(S.pendingGrades===1?'person':'people')+' waiting on a grade check', s:'Tap to review', go:()=>go('admin-grades') });
+  if(isStaff() && S.pendingGrades) out.push({ key:'admin:pending:'+S.pendingGrades, at:new Date().toISOString(), ic:'✅', t:S.pendingGrades+' '+(S.pendingGrades===1?'person':'people')+(ON.grades ? ' waiting on a grade check' : ' waiting to be cleared to tutor'), s:'Tap to review', go:()=>go('admin-grades') });
   const seen=notifSeen();
   out.forEach(n=>{ n.unread=!seen[n.key]; });
   return out.sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,40);
@@ -885,12 +896,12 @@ function renderHelp(c){
     <div class="lead">How SilverCircle works.</div>
     ${q('Tutor or Tutee?', 'Use the switch at the top of the sidebar. Tutee is for classes you want help in; Tutor is for classes you can teach. Each side keeps its own list of classes.')}
     ${q('Adding classes', 'Press ＋ Add class under Classes in the sidebar and tap every class that applies. Classes you have already taken are set in Setup (Settings → Redo setup); you can only tutor those.')}
-    ${q('Inside a class', 'Every class has three sections. On the Tutee side the first is Tutors: people who can help you. On the Tutor side it is Tutees: students taking the class, whom you can offer help to. Materials is for shared links and notes, '+(CHAT_ON ? 'and Community is the class board.' : 'and Community, the class board, is coming soon.'))}
+    ${q('Inside a class', 'On the Tutee side a class shows its Tutors: people who can help you. On the Tutor side it shows Tutees: students taking the class, whom you can offer help to. '+(ON.materials ? 'Materials is for shared links and notes. ' : '')+(CHAT_ON ? 'and Community is the class board.' : 'and Community, the class board, is coming soon.'))}
     ${q('Getting help', 'Open a class to see its tutors, then send a request, or accept an offer a tutor sends you. Once it is confirmed, it shows up on your calendar and home screen.')}
     ${q('Privacy', 'Other students only see your alias. Coordination happens inside SilverCircle — no phone numbers or personal emails are shared.')}
     ${q('Availability', 'On the Calendar, mark yourself available or unavailable for one day or every week, all day or between two times, and remove any entry whenever you like. Unavailable always wins: students cannot request a tutor for a time they have blocked, and the tutor filter can show only who is free at a given day and time.')}
-    ${q('Verified grades', 'When you become a tutor, the grades you claim go to a school administrator, who checks them against your records. Verified grades show a ✓ on your tutor card.')}
-    ${q('Who runs this', 'Students use the app. Administrators verify grades and manage requests. The board maintains the app itself.')}
+    ${ON.grades ? q('Verified grades', 'When you become a tutor, the grades you claim go to a school administrator, who checks them against your records. Verified grades show a ✓ on your tutor card.') : q('Cleared to tutor', 'When you ask to tutor a class, the school decides whether to clear you for it. Cleared classes show a ✓ on your tutor card. SilverCircle does not ask for your grades.')}
+    ${q('Who runs this', 'Students use the app. Administrators '+(ON.grades ? 'verify grades' : 'clear tutors')+' and manage requests. The board maintains the app itself.')}
     ${q('Joining', 'An administrator approves you and hands you a one-time join code. Create an account with your email, that code and a password of your choosing. The code works once, so nobody else can set up your account.')}`;
 }
 
@@ -968,10 +979,10 @@ function renderAdminHome(c){
     <div class="statgrid">
       ${tile('admin-grades', S.pendingGrades||0, 'people to check', S.pendingGrades ? 'var(--pink-d)' : 'var(--green)')}
       ${tile('admin-requests', open.length, 'open requests', open.length ? 'var(--blue-d)' : 'var(--green)')}
-      ${tile('admin-team', online, 'members online', 'var(--purple)')}
+      ${ON.online ? tile('admin-team', online, 'members online', 'var(--purple)') : tile('admin-team', (S.people||[]).length, 'members', 'var(--purple)')}
     </div>
     ${S.pendingGrades ? `<div class="card row" style="cursor:pointer" onclick="go('admin-grades')"><div class="avatar" style="background:var(--pink-d)">✅</div>
-      <div style="flex:1"><div style="font-weight:800">${S.pendingGrades} ${S.pendingGrades===1?'person':'people'} to check</div><div class="tiny">Students can't tutor a class until its grade is verified.</div></div><div style="color:var(--muted)">›</div></div>` : ''}
+      <div style="flex:1"><div style="font-weight:800">${S.pendingGrades} ${S.pendingGrades===1?'person':'people'} to check</div><div class="tiny">${ON.grades ? "Students can't tutor a class until its grade is verified." : 'They have asked to tutor and need a yes from the school.'}</div></div><div style="color:var(--muted)">›</div></div>` : ''}
     ${stale.length ? `<div class="card row" style="cursor:pointer" onclick="S.adminReqFilter='pending';go('admin-requests')"><div class="avatar" style="background:var(--blue-d)">⏳</div>
       <div style="flex:1"><div style="font-weight:800">${stale.length} request${stale.length===1?'':'s'} waiting more than two days</div><div class="tiny">Nobody has answered yet. Worth a nudge.</div></div><div style="color:var(--muted)">›</div></div>` : ''}
     ${reportsHtml()}
@@ -1292,13 +1303,14 @@ function sessionColumn(role){
 }
 
 // One class on the Profile: grade, name, and a small mark for its check.
-const STATUS_MARK = { verified:['ok','✓','Verified'], pending:['wait','⏳','Awaiting check'], rejected:['no','✕','Not verified'] };
+const STATUS_MARK = ON.grades ? { verified:['ok','✓','Verified'], pending:['wait','⏳','Awaiting check'], rejected:['no','✕','Not verified'] }
+  : { verified:['ok','✓','Cleared to tutor'], pending:['wait','⏳','Waiting for the school'], rejected:['no','✕','Not cleared'] };
 function classChip(course, grade, status, year){
   const m=STATUS_MARK[status];
-  const tip=[grade ? 'Grade '+grade : 'No grade entered', m && m[2], year].filter(Boolean).join(' · ');
-  return `<span class="cchip" title="${esc(tip)}">${grade ? `<span class="grade ${gradeClass(grade)}">${esc(grade)}</span>` : '<span class="grade none">–</span>'}${esc(course)}${m ? `<span class="st ${m[0]}">${m[1]}</span>` : ''}</span>`;
+  const tip=[!ON.grades ? '' : grade ? 'Grade '+grade : 'No grade entered', m && m[2], year].filter(Boolean).join(' · ');
+  return `<span class="cchip" title="${esc(tip)}">${!ON.grades ? '' : grade ? `<span class="grade ${gradeClass(grade)}">${esc(grade)}</span>` : '<span class="grade none">–</span>'}${esc(course)}${m ? `<span class="st ${m[0]}">${m[1]}</span>` : ''}</span>`;
 }
-const chipKey = '<div class="tiny" style="margin-top:10px">✓ verified · ⏳ awaiting an administrator\'s check against school records</div>';
+const chipKey = '<div class="tiny" style="margin-top:10px">'+(ON.grades ? '✓ verified · ⏳ awaiting an administrator\'s check against school records' : '✓ cleared to tutor · ⏳ waiting for the school')+'</div>';
 // The tutor home's "Classes you tutor" box. Subjects first; hovering one shows
 // an arrow, and clicking it opens that subject's classes right under it, in
 // the same box. Clicking a class goes to the class itself.
@@ -1433,7 +1445,7 @@ function renderClasses(c){
         <div style="color:var(--muted)">›</div></div>`; };
     c.innerHTML = `
       <h2 class="title">Classes</h2>
-      <div class="lead">Pick a subject. Open a class for its tutors, the students taking it, materials and its board.</div>
+      <div class="lead">Pick a subject. Open a class for its tutors and the students taking it.</div>
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0 16px">${DEPTS.map(deptBtn).join('')}</div>
       ${dept ? `<div class="sectlabel">${dept.emoji} ${esc(dept.name)} · ${dept.courses.length} class${dept.courses.length===1?'':'es'}</div>${dept.courses.map(classRow).join('')}`
              : `<div class="card row" style="cursor:pointer" onclick="go('admin-need')"><div class="avatar" style="background:var(--pink-d)">📊</div>
@@ -1726,10 +1738,10 @@ function renderCourseDetail(c, course){
     </div>
     <div class="sections">
       ${isAdmin() ? tab('tutors', 'Tutors', nTutors) + tab('tutees', 'Students', nTutees) : tab('people', peopleLabel, tutorSide ? nTutees : nTutors)}
-      ${tab('materials', 'Materials', nMat)}
+      ${ON.materials ? tab('materials', 'Materials', nMat) : ''}
       ${tab('community', 'Community', nPosts)}
     </div>
-    ${o.sec==='materials' ? materialsHtml(course) : o.sec==='community' ? boardHtml(course) : o.sec==='tutors' ? tutorsHtml(course) : o.sec==='tutees' ? tuteesHtml(course) : tutorSide ? tuteesHtml(course) : tutorsHtml(course)}
+    ${ON.materials && o.sec==='materials' ? materialsHtml(course) : o.sec==='community' ? boardHtml(course) : o.sec==='tutors' ? tutorsHtml(course) : o.sec==='tutees' ? tuteesHtml(course) : tutorSide ? tuteesHtml(course) : tutorsHtml(course)}
   `;
 }
 
@@ -1768,11 +1780,9 @@ function tutorsHtml(course){
       <button class="btn ghost sm" style="margin-left:auto" onclick="S.overlay.showFilters=!S.overlay.showFilters;render()">⚙ Filter${active?' · '+active:''} ${openF?'▴':'▾'}</button>
     </div>
     ${openF ? `<div class="card" style="margin-top:8px;padding:10px 12px">
-      ${label('Grade they got in '+esc(course), true)}
-      ${chipRow('grade', [['','Any'],['A','A'],['B','B or below']])}
+      ${ON.grades ? label('Grade they got in '+esc(course), true) + chipRow('grade', [['','Any'],['A','A'],['B','B or below']]) : ''}
       ${levels.length > 1 ? label("Tutor's grade level") + chipRow('level', [['','Any'], ...levels.map(g=>[String(g),'Grade '+g])]) : ''}
-      ${label('Paid in')}
-      ${chipRow('pay', [['','Any'],['hours','Service hours'],['money','Money']])}
+      ${ON.money ? label('Paid in') + chipRow('pay', [['','Any'],['hours','Service hours'],['money','Money']]) : ''}
       ${label('Usually free')}
       ${chipRow('aday', [['','Any day'], ...AVAIL_DAYS.map(d=>[d,d])])}
       <div style="height:6px"></div>
@@ -1785,9 +1795,9 @@ function tutorsHtml(course){
       ${label('Format')}
       ${chipRow('format', [['','Any'],['virtual','Virtual'],['person','In person']])}
       ${label('Only show')}
-      <div class="chips">${[['verified','✓ Verified grade'],['online','● Online now']].map(([k,l])=>`<button class="chip ${f[k]?'dept':''}" style="${f[k]?'background:'+courseColor(course):''}" onclick="setFilter('${k}','${f[k]?'':'1'}')">${l}</button>`).join('')}</div>
+      <div class="chips">${[['verified', ON.grades ? '✓ Verified grade' : '✓ Cleared to tutor'], ...(ON.online ? [['online','● Online now']] : [])].map(([k,l])=>`<button class="chip ${f[k]?'dept':''}" style="${f[k]?'background:'+courseColor(course):''}" onclick="setFilter('${k}','${f[k]?'':'1'}')">${l}</button>`).join('')}</div>
       ${label('Sort by')}
-      ${chipRow('sort', [['','Default'],['grade','Best grade'],['sessions','Most sessions']])}
+      ${chipRow('sort', [['','Default'], ...(ON.grades ? [['grade','Best grade']] : []), ['sessions','Most sessions']])}
       ${active || f.sort ? `<button class="btn ghost sm" style="margin-top:10px" onclick="S.overlay.filter={};render()">Clear filters</button>` : ''}
     </div>` : ''}
     <div style="height:8px"></div>
@@ -2059,10 +2069,10 @@ function tutorCard(t, course){
         <div class="row" style="gap:8px"><h3>${esc(t.name)}</h3>${t.grade?`<span class="tiny">Grade ${t.grade}</span>`:''}${seenHtml(t.seen)}
           <span class="tiny" style="margin-left:auto">${t.sessions} session${t.sessions===1?'':'s'}</span></div>
         <div style="margin-top:4px">
-          ${cc.grade ? `<span class="grade ${gradeClass(cc.grade)}">${esc(course)}: ${esc(cc.grade)}</span>` : `<span class="tiny">${esc(course)}</span>`}
-          ${cc.verified ? '<span class="verified">✓ Verified</span>' : ''}
+          ${ON.grades && cc.grade ? `<span class="grade ${gradeClass(cc.grade)}">${esc(course)}: ${esc(cc.grade)}</span>` : `<span class="tiny">${esc(course)}</span>`}
+          ${cc.verified ? '<span class="verified">'+(ON.grades ? '✓ Verified' : '✓ Cleared to tutor')+'</span>' : ''}
           ${cc.year ? `<span class="tiny" style="margin-left:6px">Taken ${/^Grade/.test(cc.year)?'in ':''}${esc(cc.year)}</span>` : ''}
-          <span class="tiny" style="margin-left:6px">💰 ${payChoices(t.payPref).map(v=>PAY_LABELS[v]).join(' or ')}</span>
+          ${ON.money ? `<span class="tiny" style="margin-left:6px">💰 ${payChoices(t.payPref).map(v=>PAY_LABELS[v]).join(' or ')}</span>` : ''}
         </div>
         <div class="tiny" style="margin-top:5px">🗓️ ${esc(t.avail||'Availability not set')} · ${esc(t.format)}</div>
         ${t.bio ? `<div class="tiny" style="margin-top:2px">${esc(t.bio)}</div>` : ''}
@@ -2088,8 +2098,8 @@ function renderTutorProfile(c){
       ${t.bio ? `<p style="font-size:14px;color:#555;margin:12px 0 4px">${esc(t.bio)}</p>` : ''}
       <div class="tiny" style="margin-top:8px">🗓️ ${esc(t.avail||'Availability not set')} · ${esc(t.format)}</div>
       <div class="sectlabel">Classes tutored</div>
-      ${t.courses.map(cc=>`<div class="row" style="margin-bottom:6px">${cc.grade?`<span class="grade ${gradeClass(cc.grade)}">${esc(cc.grade)}</span>`:''}
-        <span style="font-weight:700;font-size:14px">${esc(cc.course)}</span>${cc.verified ? '<span class="verified">✓ Verified</span>' : ''}<span class="tiny" style="margin-left:auto">${esc(cc.year||'')}</span></div>`).join('')}
+      ${t.courses.map(cc=>`<div class="row" style="margin-bottom:6px">${ON.grades && cc.grade?`<span class="grade ${gradeClass(cc.grade)}">${esc(cc.grade)}</span>`:''}
+        <span style="font-weight:700;font-size:14px">${esc(cc.course)}</span>${cc.verified ? '<span class="verified">'+(ON.grades ? '✓ Verified' : '✓ Cleared to tutor')+'</span>' : ''}<span class="tiny" style="margin-left:auto">${esc(cc.year||'')}</span></div>`).join('')}
     </div>
     ${isAdmin() ? '' : `<div style="margin-top:12px"><button class="btn" onclick="openView({type:'request',id:'${t.id}',course:'${esc(S.overlay.course||t.courses[0].course)}'})">Request tutoring</button></div>`}
   `;
@@ -2109,7 +2119,7 @@ function renderRequest(c){
     <div class="card">
       <div class="field"><label>Course</label>
         <select id="rq_course">${coursesTutored.map(x=>`<option ${x===course?'selected':''}>${esc(x)}</option>`).join('')}</select></div>
-      <div class="field"><label>Tutor paid in</label>
+      <div class="field"${ON.money ? '' : ' style="display:none"'}><label>Tutor paid in</label>
         ${payChoices(t.payPref).length>1
           ? `<div class="seg" id="rq_pay">${payChoices(t.payPref).map(v=>`<button data-v="${v}">${PAY_LABELS[v]}</button>`).join('')}</div>`
           : `<div class="seg" id="rq_pay"><button class="on" data-v="${payChoices(t.payPref)[0]}" disabled style="opacity:1">${PAY_LABELS[payChoices(t.payPref)[0]]} only</button></div>`}</div>
@@ -2849,7 +2859,7 @@ function respondSeries(ids, accept){
 }
 function renderTutoring(c){
   const ratedIds=new Set((S.ratings||[]).map(r=>r.request_id));
-  const rateBtn = r => r.status==='done' && r.student_id===A.user.id && !ratedIds.has(r.id) ? `<button class="btn ghost sm" style="margin-left:auto" onclick="openView({type:'rate', id:'${r.id}'})">⭐ Rate</button>` : '';
+  const rateBtn = r => ON.ratings && r.status==='done' && r.student_id===A.user.id && !ratedIds.has(r.id) ? `<button class="btn ghost sm" style="margin-left:auto" onclick="openView({type:'rate', id:'${r.id}'})">⭐ Rate</button>` : '';
   const inc = S.incoming.filter(r=>r.status==='pending');
   const offers = S.myRequests.filter(r=>r.status==='offered');
   const mine = S.myRequests.filter(r=>r.status!=='cancelled' && r.status!=='offered');
@@ -3008,13 +3018,14 @@ const CHECKIN_DAYS=3, CHECKIN_SKIP='sc-checkin-skip';
 const MOODS=[[1,'😣','Rough'],[2,'😕','Meh'],[3,'🙂','Good'],[4,'😄','Great']];
 const moodOf = v => MOODS.find(m=>m[0]===v) || [0,'·',''];
 function checkinDue(){
+  if(!ON.checkins) return false;
   if(!A.profile || isAdmin() || !A.profile.onboarded_at) return false;
   const mine=(S.checkins||[]).filter(x=>x.user_id===A.user.id);
   let skip=0; try { skip=+localStorage.getItem(CHECKIN_SKIP)||0; } catch {}
   const last=Math.max(new Date(A.profile.onboarded_at).getTime(), mine.length ? new Date(mine[0].created_at).getTime() : 0, skip);
   return Date.now()-last > CHECKIN_DAYS*86400000;
 }
-const wantsHelp = course => new Set((S.helpWanted||[]).filter(h=>h.course===course && h.user_id!==A.user.id).map(h=>h.user_id));
+const wantsHelp = course => new Set((ON.checkins ? S.helpWanted||[] : []).filter(h=>h.course===course && h.user_id!==A.user.id).map(h=>h.user_id));
 const wantsHelpPill = '<span class="pill" style="background:#fff4e0;color:#b4690e;margin-left:4px">🙋 Wants help</span>';
 function checkinPromptHtml(){
   if(!checkinDue()) return '';
@@ -3064,6 +3075,7 @@ async function submitCheckin(btn){
 }
 // Tutor home: students in your classes who asked for help and you're not already helping.
 function helpWantedHtml(){
+  if(!ON.checkins) return '';
   const busy=new Set(S.incoming.filter(r=>['pending','offered','accepted'].includes(r.status)).map(r=>r.student_id+'|'+r.course));
   const rows=(S.helpWanted||[]).filter(h=>S.tutorClasses.includes(h.course) && h.user_id!==A.user.id && !busy.has(h.user_id+'|'+h.course))
     .sort((a,b)=>b.created_at.localeCompare(a.created_at));
@@ -3080,7 +3092,7 @@ const CHECKINS_SEEN='sc-checkins-seen';
 const flaggedCheckin = x => x.mood<=2 || !!x.note || (x.tutoring && x.tutoring<=2);
 function checkinsSeenAt(){ try { return +localStorage.getItem(CHECKINS_SEEN)||0; } catch { return 0; } }
 function notebookBtnHtml(){
-  if(!isStaff()) return '';
+  if(!isStaff() || !ON.checkins) return '';
   const seen=checkinsSeenAt(), n=(S.checkins||[]).filter(x=>x.user_id!==A.user.id && flaggedCheckin(x) && new Date(x.created_at).getTime()>seen).length;
   return `<button class="bell" style="margin-right:6px" onclick="S.notifOpen=false;S.issueOpen=false;openView({type:'checkins'})" aria-label="Check-ins notebook" title="Check-ins">📓${n?`<span class="n">${n>9?'9+':n}</span>`:''}</button>`;
 }
@@ -3115,7 +3127,7 @@ const daysAgo = ts => { const d=Math.floor((new Date(ymd(new Date())) - new Date
 const fmtAvg = a => a.length ? (a.reduce((s,v)=>s+v,0)/a.length).toFixed(1) : '–';
 const RATED_SKIP='sc-rate-skip', RATE_OFF='sc-rate-off';
 function skippedRatings(){ try { return JSON.parse(localStorage.getItem(RATED_SKIP)||'[]'); } catch { return []; } }
-const ratingPromptsOff = () => { try { return localStorage.getItem(RATE_OFF)==='1'; } catch { return false; } };
+const ratingPromptsOff = () => { if(!ON.ratings) return true; try { return localStorage.getItem(RATE_OFF)==='1'; } catch { return false; } };
 function unratedSessions(){
   const me=A.user.id, rated=new Set((S.ratings||[]).map(r=>r.request_id)), skip=new Set(skippedRatings());
   return (S.myRequests||[]).filter(r=>r.status==='done' && !rated.has(r.id) && !skip.has(r.id)).sort((a,b)=>(b.done_at||'').localeCompare(a.done_at||''));
@@ -3305,7 +3317,7 @@ function renderProfile(c){
           <div class="tiny">Administrator · ${esc((A.user&&A.user.email)||'')}</div></div></div>
       </div>
       <div class="sectlabel">What you do here</div>
-      <div class="card tiny">Check students' grades so they can tutor, keep an eye on requests, and manage who has a seat. Administrators don't tutor or take tutoring, so there's no survey and no classes to pick.</div>
+      <div class="card tiny">${ON.grades ? "Check students' grades so they can tutor" : 'Clear students to tutor'}, keep an eye on requests, and manage who has a seat. Administrators don't tutor or take tutoring, so there's no survey and no classes to pick.</div>
       ${bioCardHtml()}`;
     return;
   }
@@ -3365,15 +3377,15 @@ const LETTERS=['A+','A','A-','B+','B','B-','C+','C','C-','D+','D','D-'];
 // requesting help picks from what that tutor accepts. Tutors who signed up
 // before this was asked count as service hours, the only option there was.
 const PAY_LABELS = { hours:'Service hours', money:'Money', both:'Both' };
-const payPrefOf = p => PAY_LABELS[p] ? p : 'hours';
+const payPrefOf = p => ON.money && PAY_LABELS[p] ? p : 'hours';
 const payChoices = p => payPrefOf(p)==='both' ? ['hours','money'] : [payPrefOf(p)];
 // An offer from the tutor carries their pay only when there's just one choice.
 const offerPayType = () => { const c=payChoices(A.profile && A.profile.tutor_pay_pref); return c.length===1 ? c[0] : null; };
 const payPrefHtml = (cur, setter) => `<div class="seg">${Object.entries(PAY_LABELS).map(([v,l])=>`<button class="${cur===v?'on':''}" onclick="${setter}='${v}';render()">${l}</button>`).join('')}</div>`;
-const payTag = r => r.pay_type && PAY_LABELS[r.pay_type] ? ' · 💰 '+PAY_LABELS[r.pay_type] : '';
+const payTag = r => ON.money && r.pay_type && PAY_LABELS[r.pay_type] ? ' · 💰 '+PAY_LABELS[r.pay_type] : '';
 function setupState(){
   if(S.setup) return S.setup;
-  const taken={}; (S.taken||[]).forEach(g=>{ taken[g.course]={ grade:g.grade||'A', year:g.year||defaultTaken() }; });
+  const taken={}; (S.taken||[]).forEach(g=>{ taken[g.course]={ grade:g.grade||DEF_GRADE, year:g.year||defaultTaken() }; });
   const parsed=parseAvail(S.me.avail||'');
   S.setup = { step: hasGrade() ? 1 : 2, grade: hasGrade() ? (S.me.grade||10) : null, taking:S.myClasses.slice(), taken,
     use: S.me.isTutor ? (S.myClasses.length ? 'both' : 'tutor') : 'help',
@@ -3406,11 +3418,11 @@ function renderSetup(c){
   } else if(step===3){
     const picked=Object.keys(st.taken);
     body = `<h2>Which classes have you already taken?</h2>
-      <div class="lead">Finished classes only. These are the classes you will be able to tutor, once an administrator checks the grade.</div>
+      <div class="lead">Finished classes only. These are the classes you will be able to tutor, once ${ON.grades ? 'an administrator checks the grade' : 'the school clears you'}.</div>
       ${chipsFor(c=>!!st.taken[c], 'setupToggleTaken')}
-      ${picked.length ? `<div class="sectlabel" style="margin-top:16px">Grades</div><div class="card" style="padding:4px 14px">
+      ${picked.length ? `<div class="sectlabel" style="margin-top:16px">${ON.grades ? 'Grades' : 'When you took them'}</div><div class="card" style="padding:4px 14px">
         ${picked.map(course=>`<div class="takenrow"><span class="nm">${courseEmoji(course)} ${esc(course)}</span>
-          <select onchange="S.setup.taken['${esc(course)}'].grade=this.value">${LETTERS.map(g=>`<option ${st.taken[course].grade===g?'selected':''}>${g}</option>`).join('')}</select>
+          ${ON.grades ? `<select onchange="S.setup.taken['${esc(course)}'].grade=this.value">${LETTERS.map(g=>`<option ${st.taken[course].grade===g?'selected':''}>${g}</option>`).join('')}</select>` : ''}
           <select onchange="S.setup.taken['${esc(course)}'].year=this.value">${TAKEN_GRADES.map(y=>`<option ${st.taken[course].year===y?'selected':''}>${y}</option>`).join('')}</select>
         </div>`).join('')}</div>` : ''}
       ${nav(2, picked.length ? 'Next · '+picked.length+' taken' : 'Next · none yet', 'S.setup.step='+(hasSchedule()?4:5)+';render()', false)}`;
@@ -3447,9 +3459,9 @@ function renderSetup(c){
         <div class="chips">${AVAIL_TIMES.map(x=>`<button class="chip ${st.times.includes(x)?'dept':''}" style="${st.times.includes(x)?'background:var(--purple)':''}" onclick="setupPick('times','${x}')">${st.times.includes(x)?'✓ ':''}${x}</button>`).join('')}</div>
         <div class="sectlabel">Format</div>
         <div class="seg">${['In person','Virtual','In person + Virtual'].map(f=>`<button class="${st.format===f?'on':''}" onclick="S.setup.format='${f}';render()">${f}</button>`).join('')}</div>
-        <div class="sectlabel">How would you like to be paid?</div>
+        ${ON.money ? `<div class="sectlabel">How would you like to be paid?</div>
         ${payPrefHtml(st.payPref, 'S.setup.payPref')}
-        <div class="tiny" style="margin-top:6px">Students see this when they request you. If you pick both, they choose.</div>
+        <div class="tiny" style="margin-top:6px">Students see this when they request you. If you pick both, they choose.</div>` : ''}
         <div class="field" style="margin-top:12px"><label>A line about you (optional)</label><input id="su_bio" value="${esc(st.bio)}" maxlength="140" placeholder="e.g. Math clicked for me late, so I get where it's confusing." oninput="S.setup.bio=this.value"></div>
       </div>
       ${nav(6, 'Finish', 'finishSetup(this)', false)}`;
@@ -3474,7 +3486,7 @@ function setupScheduleNext(){
   A.setupMsg=''; S.setup.sched={ periods:{ ...S.schedDraft.periods }, lunch:S.schedDraft.lunch }; S.setup.step=5; render();
 }
 function setupToggleTaking(course){ const a=S.setup.taking, i=a.indexOf(course); if(i<0) a.push(course); else a.splice(i,1); render(); }
-function setupToggleTaken(course){ const t=S.setup.taken; if(t[course]){ delete t[course]; S.setup.tutorPick=S.setup.tutorPick.filter(x=>x!==course); } else t[course]={ grade:'A', year:defaultTaken() }; render(); }
+function setupToggleTaken(course){ const t=S.setup.taken; if(t[course]){ delete t[course]; S.setup.tutorPick=S.setup.tutorPick.filter(x=>x!==course); } else t[course]={ grade:DEF_GRADE, year:defaultTaken() }; render(); }
 function setupTogglePick(course){ const a=S.setup.tutorPick, i=a.indexOf(course); if(i<0) a.push(course); else a.splice(i,1); render(); }
 function setupPick(k,v){ const a=S.setup[k], i=a.indexOf(v); if(i<0) a.push(v); else a.splice(i,1); render(); }
 
@@ -3485,10 +3497,10 @@ async function finishSetup(btn){
   const avail=availText(st);
   if(wantsTutor && !picks.length){ A.setupMsg='Pick at least one class to tutor, or choose Get help.'; return render(); }
   if(wantsTutor && !avail){ A.setupMsg='Pick at least one day and one time you can help.'; return render(); }
-  if(wantsTutor && !st.payPref){ A.setupMsg='Pick how you would like to be paid: service hours, money, or both.'; return render(); }
+  if(ON.money && wantsTutor && !st.payPref){ A.setupMsg='Pick how you would like to be paid: service hours, money, or both.'; return render(); }
   A.setupMsg=''; if(btn){ btn.disabled=true; btn.textContent='Saving…'; }
   try{
-    await sbFetch('/rest/v1/sl_profiles?id=eq.'+me, { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ ...(hasGrade() ? { grade_level:st.grade } : { grade_level:null }), onboarded_at:new Date().toISOString(), ...(wantsTutor ? { tutor_bio:st.bio, tutor_format:st.format, tutor_pay_pref:st.payPref } : {}) }) });
+    await sbFetch('/rest/v1/sl_profiles?id=eq.'+me, { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ ...(hasGrade() ? { grade_level:st.grade } : { grade_level:null }), onboarded_at:new Date().toISOString(), ...(wantsTutor ? { tutor_bio:st.bio, tutor_format:st.format, ...(ON.money ? { tutor_pay_pref:st.payPref } : {}) } : {}) }) });
     // Classes now.
     await sbFetch('/rest/v1/sl_student_classes?user_id=eq.'+me, { method:'DELETE', headers:{ Prefer:'return=minimal' } });
     if(st.taking.length) await sbFetch('/rest/v1/sl_student_classes', { method:'POST', headers:{ Prefer:'return=minimal' }, body:JSON.stringify(st.taking.map(course=>({ user_id:me, course }))) });
@@ -3519,7 +3531,7 @@ async function finishSetup(btn){
 function renderBecomeTutor(c){
   S.overlay.step = S.overlay.step || 1;
   if(!S.overlay.draft){
-    const courses={}; S.me.tutorCourses.forEach(tc=>{ const g=(S.taken||[]).find(x=>x.course===tc.course); courses[tc.course]={ grade:(g&&g.grade)||tc.grade||'A', year:(g&&g.year)||tc.year||defaultTaken() }; });
+    const courses={}; S.me.tutorCourses.forEach(tc=>{ const g=(S.taken||[]).find(x=>x.course===tc.course); courses[tc.course]={ grade:(g&&g.grade)||tc.grade||DEF_GRADE, year:(g&&g.year)||tc.year||defaultTaken() }; });
     const parsed = parseAvail(S.me.avail||'');
     S.overlay.draft = { courses, days:parsed.days, times:parsed.times, bio:(A.profile&&A.profile.tutor_bio)||'', format:(A.profile&&A.profile.tutor_format)||'In person', payPref:(A.profile&&A.profile.tutor_pay_pref)||null };
   }
@@ -3531,7 +3543,7 @@ function renderBecomeTutor(c){
       <h2 class="title">Become a tutor</h2>
       <div class="lead">Step 1 of 3 · Which of the classes you have taken will you tutor?</div>
       ${(S.taken||[]).length ? DEPTS.filter(dep=>dep.courses.some(course=>S.taken.some(g=>g.course===course))).map(dep=>`<div class="sectlabel">${dep.emoji} ${dep.name}</div><div class="chips">
-        ${dep.courses.filter(course=>S.taken.some(g=>g.course===course)).map(course=>{ const g=S.taken.find(x=>x.course===course); return `<button class="chip ${d.courses[course]?'dept':''}" style="${d.courses[course]?'background:'+dep.color:''}" onclick="toggleTutorCourse('${esc(course)}')">${esc(course)} · ${esc(g.grade)}${g.status==='verified'?' ✓':''}</button>`; }).join('')}
+        ${dep.courses.filter(course=>S.taken.some(g=>g.course===course)).map(course=>{ const g=S.taken.find(x=>x.course===course); return `<button class="chip ${d.courses[course]?'dept':''}" style="${d.courses[course]?'background:'+dep.color:''}" onclick="toggleTutorCourse('${esc(course)}')">${esc(course)}${ON.grades ? ' · '+esc(g.grade) : ''}${g.status==='verified'?' ✓':''}</button>`; }).join('')}
       </div>`).join('') : `<div class="empty"><div class="em">📚</div>You can only tutor classes you have taken, and none are on file yet.<div style="margin-top:12px"><button class="btn sm" onclick="editTaken()">Add classes you've taken</button></div></div>`}
       <div class="tiny" style="margin:14px 2px 0">Missing a class? <button class="btn ghost sm" onclick="editTaken()">Edit classes you've taken</button></div>
       <div style="margin-top:18px"><button class="btn" ${Object.keys(d.courses).length?'':'disabled'} onclick="S.overlay.step=2;render()">Next (${Object.keys(d.courses).length} selected)</button></div>
@@ -3540,13 +3552,13 @@ function renderBecomeTutor(c){
     const chosen=Object.keys(d.courses);
     c.innerHTML=`
       <button class="back" onclick="S.overlay.step=1;render()">‹ Back</button>
-      <h2 class="title">Your grades</h2>
-      <div class="lead">Step 2 of 3 · Confirm the grade you earned and the grade you were in. Changing a grade sends it back for checking.</div>
+      <h2 class="title">${ON.grades ? 'Your grades' : 'When you took them'}</h2>
+      <div class="lead">Step 2 of 3 · ${ON.grades ? 'Confirm the grade you earned and the grade you were in. Changing a grade sends it back for checking.' : 'Confirm what grade you were in for each class.'}</div>
       ${chosen.map(course=>`<div class="card">
         <div style="font-weight:800;margin-bottom:8px">${courseEmoji(course)} ${esc(course)}</div>
         <div class="row" style="gap:10px">
-          <div class="field" style="flex:1;margin:0"><label>Grade</label>
-            <select onchange="d_grade('${esc(course)}',this.value)">${GRADES.map(g=>`<option ${d.courses[course].grade===g?'selected':''}>${g}</option>`).join('')}</select></div>
+          ${ON.grades ? `<div class="field" style="flex:1;margin:0"><label>Grade</label>
+            <select onchange="d_grade('${esc(course)}',this.value)">${GRADES.map(g=>`<option ${d.courses[course].grade===g?'selected':''}>${g}</option>`).join('')}</select></div>` : ''}
           <div class="field" style="flex:1;margin:0"><label>Grade you took it in</label>
             <select onchange="d_year('${esc(course)}',this.value)">${TAKEN_GRADES.map(y=>`<option ${d.courses[course].year===y?'selected':''}>${y}</option>`).join('')}</select></div>
         </div></div>`).join('')}
@@ -3565,16 +3577,16 @@ function renderBecomeTutor(c){
           <div class="tiny" style="margin-top:6px">${availText(d) || 'Pick at least one day and one time.'}</div></div>
         <div class="field"><label>Format</label>
           <div class="seg">${['In person','Virtual','In person + Virtual'].map(f=>`<button class="${d.format===f?'on':''}" onclick="S.overlay.draft.format='${f}';render()">${f}</button>`).join('')}</div></div>
-        <div class="field"><label>How would you like to be paid?</label>
+        ${ON.money ? `<div class="field"><label>How would you like to be paid?</label>
           ${payPrefHtml(d.payPref, 'S.overlay.draft.payPref')}
-          <div class="tiny" style="margin-top:6px">Students see this when they request you. If you pick both, they choose.</div></div>
+          <div class="tiny" style="margin-top:6px">Students see this when they request you. If you pick both, they choose.</div></div>` : ''}
         <div class="field" style="margin:0"><label>A line about you (optional)</label>
           <input id="bio" value="${esc(d.bio)}" maxlength="140" placeholder="e.g. Math clicked for me late, so I get where you're stuck." oninput="S.overlay.draft.bio=this.value"></div>
       </div>
       <div class="card" style="margin-top:12px;text-align:center">
         <div style="font-size:34px">🎉</div>
         <div style="font-weight:800;margin:6px 0 2px">You're ready to tutor!</div>
-        <div class="tiny">${Object.keys(d.courses).length} classes · an administrator will verify your grades · service hours track automatically.</div>
+        <div class="tiny">${Object.keys(d.courses).length} classes · ${ON.grades ? 'an administrator will verify your grades' : 'the school will clear you to tutor'} · service hours track automatically.</div>
       </div>
       <div style="margin-top:16px"><button class="btn green" id="ft_btn" onclick="finishTutor()">Finish — start tutoring</button></div>
     `;
@@ -3602,19 +3614,19 @@ function parseAvail(str){
 }
 // Editing classes taken from the Profile page.
 function startEditTaken(){
-  const t={}; (S.taken||[]).forEach(g=>{ t[g.course]={ grade:g.grade||'A', year:g.year||defaultTaken(), status:g.status }; });
+  const t={}; (S.taken||[]).forEach(g=>{ t[g.course]={ grade:g.grade||DEF_GRADE, year:g.year||defaultTaken(), status:g.status }; });
   S.editTaken=t; render();
 }
 function takenEditorHtml(){
   const t=S.editTaken, picked=Object.keys(t).sort();
   return `<div class="card">
-    <div class="tiny" style="margin-bottom:6px">Tap every class you have finished. Changing a verified grade sends it back for checking.</div>
+    <div class="tiny" style="margin-bottom:6px">Tap every class you have finished.${ON.grades ? ' Changing a verified grade sends it back for checking.' : ''}</div>
     ${DEPTS.map(dep=>`<div class="sectlabel" style="margin-top:10px">${dep.emoji} ${dep.name}</div><div class="chips">
       ${dep.courses.map(course=>`<button class="chip ${t[course]?'dept':''}" style="${t[course]?'background:'+dep.color:''}" onclick="toggleEditTaken('${esc(course)}')">${t[course]?'✓ ':''}${esc(course)}</button>`).join('')}
     </div>`).join('')}
-    ${picked.length ? `<div class="sectlabel" style="margin-top:14px">Grades</div><div style="padding:0 4px">
+    ${picked.length ? `<div class="sectlabel" style="margin-top:14px">${ON.grades ? 'Grades' : 'When you took them'}</div><div style="padding:0 4px">
       ${picked.map(course=>`<div class="takenrow"><span class="nm">${courseEmoji(course)} ${esc(course)}${t[course].status==='verified'?' <span class="verified">✓</span>':''}</span>
-        <select onchange="S.editTaken['${esc(course)}'].grade=this.value">${LETTERS.map(g=>`<option ${t[course].grade===g?'selected':''}>${g}</option>`).join('')}</select>
+        ${ON.grades ? `<select onchange="S.editTaken['${esc(course)}'].grade=this.value">${LETTERS.map(g=>`<option ${t[course].grade===g?'selected':''}>${g}</option>`).join('')}</select>` : ''}
         <select onchange="S.editTaken['${esc(course)}'].year=this.value">${TAKEN_GRADES.map(y=>`<option ${t[course].year===y?'selected':''}>${y}</option>`).join('')}</select>
       </div>`).join('')}</div>` : ''}
     <div class="row" style="gap:8px;margin-top:14px">
@@ -3623,7 +3635,7 @@ function takenEditorHtml(){
     </div>
   </div>`;
 }
-function toggleEditTaken(course){ const t=S.editTaken; if(t[course]) delete t[course]; else t[course]={ grade:'A', year:defaultTaken() }; render(); }
+function toggleEditTaken(course){ const t=S.editTaken; if(t[course]) delete t[course]; else t[course]={ grade:DEF_GRADE, year:defaultTaken() }; render(); }
 async function saveTaken(){
   const btn=$('tk_save'); if(btn){ btn.disabled=true; btn.textContent='Saving…'; }
   try{
@@ -3636,7 +3648,7 @@ async function saveTaken(){
     S.editTaken=null; toast('Saved'); render();
   }catch(e){ toast(e.message); if(btn){ btn.disabled=false; btn.textContent='Save'; } }
 }
-function toggleTutorCourse(course){ const d=S.overlay.draft; const g=(S.taken||[]).find(x=>x.course===course); if(!g) return; if(d.courses[course])delete d.courses[course]; else d.courses[course]={grade:g.grade||'A',year:g.year||defaultTaken()}; render(); }
+function toggleTutorCourse(course){ const d=S.overlay.draft; const g=(S.taken||[]).find(x=>x.course===course); if(!g) return; if(d.courses[course])delete d.courses[course]; else d.courses[course]={grade:g.grade||DEF_GRADE,year:g.year||defaultTaken()}; render(); }
 // Classes taken are edited in setup, step 3.
 function editTaken(){ S.overlay=null; go('profile'); startEditTaken(); }
 function d_grade(course,v){ S.overlay.draft.courses[course].grade=v; }
@@ -3645,12 +3657,12 @@ async function finishTutor(){
   const d=S.overlay.draft, me=A.user.id;
   const avail=availText(d);
   if(!avail){ toast('Pick at least one day and one time you can help.'); return; }
-  if(!d.payPref){ toast('Pick how you would like to be paid.'); return; }
+  if(ON.money && !d.payPref){ toast('Pick how you would like to be paid.'); return; }
   const bio=$('bio')?$('bio').value.trim():d.bio;
   const btn=$('ft_btn'); if(btn){ btn.disabled=true; btn.textContent='Saving…'; }
   try{
     await ensureTutorAlias();
-    await sbFetch('/rest/v1/sl_profiles?id=eq.'+me, { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ tutor_bio:bio, tutor_format:d.format, tutor_pay_pref:d.payPref }) });
+    await sbFetch('/rest/v1/sl_profiles?id=eq.'+me, { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ tutor_bio:bio, tutor_format:d.format, ...(ON.money ? { tutor_pay_pref:d.payPref } : {}) }) });
     await sbFetch('/rest/v1/sl_tutor_courses?user_id=eq.'+me, { method:'DELETE', headers:{ Prefer:'return=minimal' } });
     const rows=Object.entries(d.courses).map(([course,v])=>({ user_id:me, course, grade:v.grade, year:v.year, availability:avail }));
     if(rows.length) await sbFetch('/rest/v1/sl_tutor_courses', { method:'POST', headers:{ Prefer:'return=minimal' }, body:JSON.stringify(rows) });
@@ -3741,11 +3753,11 @@ async function renderAdminGrades(c){
     c.innerHTML = `
       <button class="back" onclick="go(isAdmin()?'home':'admin')">‹ ${isAdmin() ? 'Home' : A.profile.role==='board' ? 'Board' : 'Administration'}</button>
       <h2 class="title">People to check</h2>
-      <div class="lead">${totalPending ? totalPending+' grade'+(totalPending===1?'':'s')+' waiting. Tap a student to review theirs.' : 'Nothing waiting. New tutors show up here.'}</div>
+      <div class="lead">${totalPending ? totalPending+(ON.grades ? ' grade' : ' class request')+(totalPending===1?'':'s')+' waiting. Tap a student to review theirs.' : 'Nothing waiting. New tutors show up here.'}</div>
       ${people.length ? people.map(pp=>`<div class="card row" style="cursor:pointer" onclick="S.gradeStudent='${pp.id}';render()">
         ${avatarDot(initials(pp.who.real_name||'?'), pp.who.last_seen_at, 'background:'+(pp.pending.length?'var(--orange)':'var(--green)'))}
         <div style="min-width:0;flex:1"><div style="font-weight:800">${esc(pp.who.real_name||'Unknown')} <span class="tiny">· ${esc(pp.who.tutor_alias||pp.who.student_alias||'')}${pp.who.grade_level?' · Grade '+pp.who.grade_level:''}</span> ${seenHtml(pp.who.last_seen_at)}</div>
-          <div class="tiny">${pp.pending.length ? `<b style="color:#c98b34">${pp.pending.length} to check</b>` : 'All checked'} · ${pp.done.filter(g=>g.status==='verified').length} verified${pp.done.some(g=>g.status==='rejected')?' · '+pp.done.filter(g=>g.status==='rejected').length+' rejected':''}</div></div>
+          <div class="tiny">${pp.pending.length ? `<b style="color:#c98b34">${pp.pending.length} to check</b>` : 'All checked'} · ${pp.done.filter(g=>g.status==='verified').length} ${ON.grades ? 'verified' : 'cleared'}${pp.done.some(g=>g.status==='rejected')?' · '+pp.done.filter(g=>g.status==='rejected').length+(ON.grades ? ' rejected' : ' not cleared'):''}</div></div>
         ${pp.pending.length ? `<span class="count" style="background:var(--pink-d);color:#fff;font-size:11px;font-weight:800;border-radius:9px;padding:2px 8px">${pp.pending.length}</span>` : ''}
         <div style="color:var(--muted)">›</div>
       </div>`).join('') : '<div class="card tiny" style="text-align:center">No grade claims yet.</div>'}`;
@@ -3757,13 +3769,13 @@ async function renderAdminGrades(c){
   const line = r => `<div class="card">
       <div class="row"><div class="avatar" style="background:${courseColor(r.course)}">${courseEmoji(r.course)}</div>
         <div style="min-width:0;flex:1"><div style="font-weight:800">${esc(r.course)}</div>
-          <div class="tiny">claims <b>${esc(r.grade)}</b>${r.year ? ' · taken '+(/^Grade/.test(r.year)?'in ':'')+esc(r.year) : ''} · submitted ${esc(new Date(r.created_at).toLocaleDateString())}</div></div>
-        ${r.status==='pending' ? '' : `<span class="pill" style="${r.status==='verified'?'background:#e4f6ec;color:#2e9b6a':'background:#fdecef;color:#c23b5e'}">${r.status==='verified'?'Verified':'Rejected'}</span>`}
+          <div class="tiny">${ON.grades ? `claims <b>${esc(r.grade)}</b>` : 'asked to tutor this'}${r.year ? ' · taken '+(/^Grade/.test(r.year)?'in ':'')+esc(r.year) : ''} · submitted ${esc(new Date(r.created_at).toLocaleDateString())}</div></div>
+        ${r.status==='pending' ? '' : `<span class="pill" style="${r.status==='verified'?'background:#e4f6ec;color:#2e9b6a':'background:#fdecef;color:#c23b5e'}">${r.status==='verified' ? (ON.grades ? 'Verified' : 'Cleared') : (ON.grades ? 'Rejected' : 'Not cleared')}</span>`}
       </div>
       ${r.status==='pending' ? `<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
-        <input id="gn_${r.id}" placeholder="Note (optional, e.g. transcript shows B+)" style="flex:1;min-width:180px;padding:9px 11px;border:1.5px solid #e5e2f0;border-radius:10px;font:inherit;font-size:13px">
-        <button class="btn sm gray" onclick="reviewGrade('${r.id}','rejected')">Reject</button>
-        <button class="btn sm green" onclick="reviewGrade('${r.id}','verified')">Verify</button>
+        <input id="gn_${r.id}" placeholder="${ON.grades ? 'Note (optional, e.g. transcript shows B+)' : 'Note (optional). Please leave grades out.'}" style="flex:1;min-width:180px;padding:9px 11px;border:1.5px solid #e5e2f0;border-radius:10px;font:inherit;font-size:13px">
+        <button class="btn sm gray" onclick="reviewGrade('${r.id}','rejected')">${ON.grades ? 'Reject' : 'Not cleared'}</button>
+        <button class="btn sm green" onclick="reviewGrade('${r.id}','verified')">${ON.grades ? 'Verify' : 'Clear to tutor'}</button>
       </div>` : (r.note ? `<div class="tiny" style="margin-top:6px">Note: ${esc(r.note)}</div>` : '') + `<div style="margin-top:6px"><button class="btn ghost sm" onclick="reviewGrade('${r.id}','pending')">Undo</button></div>`}
     </div>`;
   c.innerHTML = `
@@ -3772,7 +3784,7 @@ async function renderAdminGrades(c){
       ${avatarDot(initials(w.real_name||'?'), w.last_seen_at, 'background:var(--blue-d);width:52px;height:52px;font-size:20px')}
       <div><h2 class="title" style="margin:0">${esc(w.real_name||'Unknown')}</h2>
       <div class="tiny">${esc(w.tutor_alias||w.student_alias||'')}${w.grade_level?' · Grade '+w.grade_level:''} ${seenHtml(w.last_seen_at)}</div></div>
-      ${sel.pending.length>1 ? `<button class="btn sm green" style="margin-left:auto" onclick="verifyAll('${sel.id}')">Verify all ${sel.pending.length}</button>` : ''}
+      ${sel.pending.length>1 ? `<button class="btn sm green" style="margin-left:auto" onclick="verifyAll('${sel.id}')">${ON.grades ? 'Verify' : 'Clear'} all ${sel.pending.length}</button>` : ''}
     </div>
     <div class="sectlabel">To check ${sel.pending.length ? '('+sel.pending.length+')' : ''}</div>
     ${sel.pending.length ? sel.pending.map(line).join('') : '<div class="card tiny" style="text-align:center">Nothing waiting for this student.</div>'}
@@ -3781,14 +3793,14 @@ async function renderAdminGrades(c){
 }
 function verifyAll(userId){
   sbFetch('/rest/v1/sl_grades?user_id=eq.'+userId+'&status=eq.pending', { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ status:'verified', reviewed_by:A.user.id, reviewed_at:new Date().toISOString() }) })
-    .then(loadData).then(function(){ toast('All verified ✓'); render(); })
+    .then(loadData).then(function(){ toast(ON.grades ? 'All verified ✓' : 'All cleared ✓'); render(); })
     .catch(function(e){ toast(e.message); });
 }
 function reviewGrade(id, status){
   const note = ($('gn_'+id) && $('gn_'+id).value || '').trim();
   const patch = status==='pending' ? { status, reviewed_by:null, reviewed_at:null } : { status, note, reviewed_by:A.user.id, reviewed_at:new Date().toISOString() };
   sbFetch('/rest/v1/sl_grades?id=eq.'+id, { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify(patch) })
-    .then(loadData).then(function(){ toast(status==='verified' ? 'Grade verified ✓' : status==='rejected' ? 'Grade rejected' : 'Back to waiting'); render(); })
+    .then(loadData).then(function(){ toast(status==='verified' ? (ON.grades ? 'Grade verified ✓' : 'Cleared to tutor ✓') : status==='rejected' ? (ON.grades ? 'Grade rejected' : 'Marked not cleared') : 'Back to waiting'); render(); })
     .catch(function(e){ toast(e.message); });
 }
 
@@ -3844,7 +3856,7 @@ function renderMemberDetail(c){
       <div class="row">${s.joined ? avatarDot(initials(s.real_name||s.email), s.seen, 'width:54px;height:54px;font-size:20px;background:'+(s.role==='board'?'var(--purple)':s.role==='admin'?'var(--blue-d)':courseColor(''))) : '<div class="avatar" style="width:54px;height:54px;font-size:20px;background:#d9d6e6">?</div>'}
         <div style="flex:1;min-width:0"><div style="font-weight:800;font-size:17px">${esc(s.real_name||s.email)} ${roleBadge(s.role)}</div>
           <div class="tiny">${esc(s.email)}${s.grade_level?' · Grade '+s.grade_level:''}${alias?' · known as '+esc(alias.student_alias)+(tutoring?' / '+esc(tutoring.name):''):''}</div>
-          <div class="tiny">${s.joined ? 'Signed up '+esc(new Date(s.joined).toLocaleDateString())+' · '+esc(seenLabel(s.seen)) : 'Not signed up yet · join code <b>'+esc(s.join_code||'—')+'</b>'}</div></div></div>
+          <div class="tiny">${s.joined ? 'Signed up '+esc(new Date(s.joined).toLocaleDateString())+(ON.online ? ' · '+esc(seenLabel(s.seen)) : '') : 'Not signed up yet · join code <b>'+esc(s.join_code||'—')+'</b>'}</div></div></div>
       ${s.bio ? `<div style="margin-top:10px;font-size:14px">“${esc(s.bio)}”</div>` : ''}
     </div>
     ${s.role==='student' ? `
@@ -3852,18 +3864,18 @@ function renderMemberDetail(c){
     <div class="statgrid" style="grid-template-columns:repeat(4,1fr)">
       ${stat(done.length,'sessions done','var(--green)')}${stat(hoursLabel(hoursOf(done)),'service hours')}${stat(new Set(done.map(r=>r.student_id)).size,'students helped','var(--purple)')}${stat(declined.length+cancelledT.length,'declined / cancelled',declined.length+cancelledT.length?'var(--pink-d)':'var(--muted)')}
     </div>
-    ${tutoring ? `<div class="card"><div style="font-weight:800;margin-bottom:4px">Tutors</div>${tutoring.courses.map(x=>`<div class="tiny">${esc(x.course)}${x.grade?' · '+esc(x.grade):''}${x.verified?' · <span style="color:#2e9b6a;font-weight:700">verified</span>':' · <span style="color:#c98b34;font-weight:700">not verified</span>'}</div>`).join('')}<div class="tiny" style="margin-top:6px">🗓️ ${esc(tutoring.avail||'availability not set')} · ${esc(tutoring.format||'')}</div></div>` : '<div class="card tiny">Not a tutor.</div>'}
-    ${grades.length ? `<div class="card"><div style="font-weight:800;margin-bottom:4px">Grade checks</div>${grades.map(g=>`<div class="tiny">${esc(g.course)} · ${esc(g.grade||'')} · ${esc(g.year||'')} · ${g.status==='verified'?'<span style="color:#2e9b6a;font-weight:700">verified</span>':g.status==='pending'?'<span style="color:#c98b34;font-weight:700">waiting</span>':esc(g.status)}</div>`).join('')}</div>` : ''}
-    <div class="sectlabel">What tutees said ${ratings.length?`· ${ratings.length} rating${ratings.length===1?'':'s'}`:''}</div>
+    ${tutoring ? `<div class="card"><div style="font-weight:800;margin-bottom:4px">Tutors</div>${tutoring.courses.map(x=>`<div class="tiny">${esc(x.course)}${ON.grades && x.grade?' · '+esc(x.grade):''}${x.verified?' · <span style="color:#2e9b6a;font-weight:700">'+(ON.grades?'verified':'cleared')+'</span>':' · <span style="color:#c98b34;font-weight:700">'+(ON.grades?'not verified':'not cleared yet')+'</span>'}</div>`).join('')}<div class="tiny" style="margin-top:6px">🗓️ ${esc(tutoring.avail||'availability not set')} · ${esc(tutoring.format||'')}</div></div>` : '<div class="card tiny">Not a tutor.</div>'}
+    ${grades.length ? `<div class="card"><div style="font-weight:800;margin-bottom:4px">${ON.grades ? 'Grade checks' : 'Cleared to tutor'}</div>${grades.map(g=>`<div class="tiny">${esc(g.course)} ${ON.grades ? '· '+esc(g.grade||'') : ''} · ${esc(g.year||'')} · ${g.status==='verified'?'<span style="color:#2e9b6a;font-weight:700">'+(ON.grades?'verified':'cleared')+'</span>':g.status==='pending'?'<span style="color:#c98b34;font-weight:700">waiting</span>':esc(g.status)}</div>`).join('')}</div>` : ''}
+    ${!ON.ratings ? '' : `<div class="sectlabel">What tutees said ${ratings.length?`· ${ratings.length} rating${ratings.length===1?'':'s'}`:''}</div>
     ${ratings.length ? `<div class="statgrid" style="grid-template-columns:repeat(4,1fr)">
       ${stat(avg('stars')+' ★','overall','var(--pink-d)')}${stat(pct('on_time'),'on time')}${stat(avg('understood'),'understood better','var(--purple)')}${stat(pct('again'),'would book again','var(--green)')}
     </div>
     ${ratings.map(r=>`<div class="card"><div class="row"><b>${'⭐'.repeat(r.stars)}</b><span class="tiny" style="margin-left:8px">${esc(r.course||'')} · ${esc(new Date(r.created_at).toLocaleDateString())}</span></div>
       <div class="tiny" style="margin-top:4px">${r.on_time===false?'late · ':''}${r.prepared===false?'not prepared · ':''}${r.again===false?'would not book again · ':''}${r.understood?'understood: '+r.understood+'/5':''}</div>
-      ${r.comment?`<div style="font-size:13px;margin-top:6px">“${esc(r.comment)}”</div>`:''}</div>`).join('')}` : '<div class="card tiny">No ratings yet. Tutees are asked after each session; it is optional.</div>'}
+      ${r.comment?`<div style="font-size:13px;margin-top:6px">“${esc(r.comment)}”</div>`:''}</div>`).join('')}` : '<div class="card tiny">No ratings yet. Tutees are asked after each session; it is optional.</div>'}`}
     <div class="sectlabel">As a student</div>
     <div class="statgrid">
-      ${stat(asStudent.filter(r=>r.status==='done').length,'sessions had','var(--green)')}${stat(asStudent.filter(r=>r.status==='pending'||r.status==='offered'||r.status==='accepted').length,'open requests')}${stat((S.ratings||[]).filter(r=>r.rater_id===uid).length,'ratings given','var(--purple)')}
+      ${stat(asStudent.filter(r=>r.status==='done').length,'sessions had','var(--green)')}${stat(asStudent.filter(r=>r.status==='pending'||r.status==='offered'||r.status==='accepted').length,'open requests')}${ON.ratings ? stat((S.ratings||[]).filter(r=>r.rater_id===uid).length,'ratings given','var(--purple)') : ''}
     </div>
     ${taking.length ? `<div class="card"><div style="font-weight:800;margin-bottom:4px">Taking</div><div class="tiny">${taking.map(esc).join(' · ')}</div></div>` : ''}
     ` : ''}`;
@@ -3938,12 +3950,12 @@ async function renderAdminTeam(c){
   const shownStudents = students.filter(inGrade);
   const page = S.memMore ? shownStudents : shownStudents.slice(0, PAGE);
   const bigBtn = (key, emoji, title, n, sub) => `<button class="card" style="flex:1;min-width:150px;text-align:left;cursor:pointer;font:inherit;color:inherit;border:2px solid ${view===key?'var(--blue-d)':'transparent'};${view===key?'background:#eef3ff':''}" onclick="S.memView='${key}';S.memMore=false;render()">
-      <div style="font-size:22px">${emoji}</div><div style="font-weight:800;font-size:16px;margin-top:4px">${title}</div><div class="tiny">${n} · ${sub}</div></button>`;
+      <div style="font-size:22px">${emoji}</div><div style="font-weight:800;font-size:16px;margin-top:4px">${title}</div><div class="tiny">${n}${sub ? ' · '+sub : ''}</div></button>`;
   const staffList = role => { const rows=list.filter(s=>s.role===role); return rows.map(row).join('') || '<div class="card tiny" style="text-align:center">Nobody yet.</div>'; };
   c.innerHTML = `
     <button class="back" onclick="go(isAdmin()?'home':'admin')">‹ ${isAdmin() ? 'Home' : A.profile.role==='board' ? 'Board' : 'Administration'}</button>
     <div class="row" style="align-items:center">
-      <div style="flex:1"><h2 class="title" style="margin-bottom:0">Members</h2><div class="lead" style="margin-bottom:0">${list.length} member${list.length===1?'':'s'} · <span class="seen on">● ${online} online</span></div></div>
+      <div style="flex:1"><h2 class="title" style="margin-bottom:0">Members</h2><div class="lead" style="margin-bottom:0">${list.length} member${list.length===1?'':'s'}${ON.online ? ` · <span class="seen on">● ${online} online</span>` : ''}</div></div>
       <button class="btn sm ${S.membersEdit?'':'gray'}" style="width:auto;padding:10px 14px;font-size:16px;line-height:1;margin-right:6px" title="${S.membersEdit?'Done editing':'Edit members'}" onclick="S.membersEdit=!S.membersEdit;render()">${S.membersEdit?'✓':'✎'}</button>
       <button class="btn sm ${S.addMemberOpen?'gray':''}" style="width:auto;padding:10px 14px;font-size:18px;line-height:1" title="Add a member" onclick="S.addMemberOpen=!S.addMemberOpen;render()">${S.addMemberOpen?'✕':'＋'}</button>
     </div>
@@ -3958,9 +3970,9 @@ async function renderAdminTeam(c){
       </div>
     </div>` : ''}
     <div class="row" style="gap:10px;margin:14px 0 16px;flex-wrap:wrap;align-items:stretch">
-      ${bigBtn('board','🏛️','Board', list.filter(s=>s.role==='board').length, list.filter(s=>s.role==='board' && isOnline(s.seen)).length+' online')}
-      ${bigBtn('admin','🛡️','Administrators', list.filter(s=>s.role==='admin').length, list.filter(s=>s.role==='admin' && isOnline(s.seen)).length+' online')}
-      ${bigBtn('students','🎓','Students', allStudents.length, counts.online+' online')}
+      ${bigBtn('board','🏛️','Board', list.filter(s=>s.role==='board').length, ON.online ? list.filter(s=>s.role==='board' && isOnline(s.seen)).length+' online' : '')}
+      ${bigBtn('admin','🛡️','Administrators', list.filter(s=>s.role==='admin').length, ON.online ? list.filter(s=>s.role==='admin' && isOnline(s.seen)).length+' online' : '')}
+      ${bigBtn('students','🎓','Students', allStudents.length, ON.online ? counts.online+' online' : '')}
     </div>
     ${view==='board' ? staffList('board') : view==='admin' ? staffList('admin') : `
     <div class="row" style="gap:8px;margin:0 0 10px">
@@ -3974,9 +3986,9 @@ async function renderAdminTeam(c){
         ${gradeTabs.map(g=>`<button class="chip ${gsel===g?'dept':''}" style="${gsel===g?'background:var(--blue)':''}" onclick="S.memGrade=${g===null?'null':g};S.memMore=false;render()">${g===null?'No grade':'Grade '+g} · ${allStudents.filter(s=>gradeOf(s)===g).length}</button>`).join('')}
       </div>
       <div class="tiny" style="margin:10px 0 6px">Show</div>
-      <div class="chips">${chip('status','all','Everyone')}${chip('status','online','● Online', counts.online)}${chip('status','joined','Signed up', counts.joined)}${chip('status','waiting','Not signed up', counts.waiting)}${chip('status','tutors','Tutors', counts.tutors)}</div>
+      <div class="chips">${chip('status','all','Everyone')}${ON.online ? chip('status','online','● Online', counts.online) : ''}${chip('status','joined','Signed up', counts.joined)}${chip('status','waiting','Not signed up', counts.waiting)}${chip('status','tutors','Tutors', counts.tutors)}</div>
       <div class="tiny" style="margin:10px 0 6px">Sort</div>
-      <div class="chips">${chip('sort','name','A–Z')}${chip('sort','newest','Newest')}${chip('sort','seen','Last seen')}</div>
+      <div class="chips">${chip('sort','name','A–Z')}${chip('sort','newest','Newest')}${ON.online ? chip('sort','seen','Last seen') : ''}</div>
       ${(gsel!=='all'||F.status!=='all'||F.sort!=='name') ? `<div style="margin-top:10px"><button class="btn ghost sm" onclick="S.memGrade='all';S.memFilter={status:'all',sort:'name'};S.memMore=false;render()">Clear filters</button></div>` : ''}
     </div>` : ''}
     <div class="tiny" style="margin-bottom:8px">${shownStudents.length} student${shownStudents.length===1?'':'s'}${gsel!=='all'?' in '+(gsel===null?'no grade':'Grade '+gsel):''}${q?' matching “'+esc(q)+'”':''}</div>
@@ -4512,7 +4524,7 @@ async function loadData(){
     CHAT_ON ? sbFetch('/rest/v1/sl_posts?select=*&order=created_at.desc&limit=500') : Promise.resolve([]),
     sbFetch('/rest/v1/sl_grades?select=id,course,grade,year,status,reviewed_at&user_id=eq.'+me),
     isStaff() ? sbFetch('/rest/v1/sl_grades?select=user_id&status=eq.pending') : Promise.resolve([]),
-    sbFetch('/rest/v1/sl_materials?select=*&order=created_at.desc&limit=500'),
+    ON.materials ? sbFetch('/rest/v1/sl_materials?select=*&order=created_at.desc&limit=500') : Promise.resolve([]),
     sbFetch('/rest/v1/sl_class_students?select=*'),
     sbFetch('/rest/v1/sl_request_presence?select=*'),
     sbFetch('/rest/v1/sl_people?select=*'),
@@ -4521,13 +4533,13 @@ async function loadData(){
     sbFetch('/rest/v1/sl_settings?select=key,value').catch(()=>[]),
     sbFetch('/rest/v1/sl_groups?select=*&order=created_at').catch(()=>null),
     sbFetch('/rest/v1/sl_group_members?select=*').catch(()=>[]),
-    sbFetch('/rest/v1/sl_ratings?select=*'+(isStaff()?'':'&rater_id=eq.'+me)).catch(()=>[]),
+    !ON.ratings ? Promise.resolve([]) : sbFetch('/rest/v1/sl_ratings?select=*'+(isStaff()?'':'&rater_id=eq.'+me)).catch(()=>[]),
     isStaff() ? sbFetch('/rest/v1/sl_reports?select=*&status=eq.open&order=created_at.desc').catch(()=>[]) : Promise.resolve([]),
     isStaff() ? sbFetch('/rest/v1/sl_grades?select=*').catch(()=>[]) : Promise.resolve([]),
     sbFetch('/rest/v1/sl_availability_shared?select=*&order=recurring.desc,weekday,date,start_min'),
     // Your own check-ins (to know when to ask again); administrators read the last two weeks.
-    sbFetch('/rest/v1/sl_checkins?select=*'+(isStaff() ? '&created_at=gte.'+encodeURIComponent(new Date(Date.now()-14*86400000).toISOString()) : '&user_id=eq.'+me)+'&order=created_at.desc&limit=300').catch(()=>[]),
-    sbFetch('/rest/v1/sl_help_wanted?select=*').catch(()=>[]),
+    !ON.checkins ? Promise.resolve([]) : sbFetch('/rest/v1/sl_checkins?select=*'+(isStaff() ? '&created_at=gte.'+encodeURIComponent(new Date(Date.now()-14*86400000).toISOString()) : '&user_id=eq.'+me)+'&order=created_at.desc&limit=300').catch(()=>[]),
+    !ON.checkins ? Promise.resolve([]) : sbFetch('/rest/v1/sl_help_wanted?select=*').catch(()=>[]),
   ]);
   const fixC = rows => (rows||[]).map(r => r && r.course ? { ...r, course: canon(r.course) } : r);
   classes=fixC(classes); tcourses=fixC(tcourses); reqs=fixC(reqs); events=fixC(events); tutors=fixC(tutors); posts=fixC(posts); myGrades=fixC(myGrades); materials=fixC(materials); roster=fixC(roster); allReqs=fixC(allReqs);
@@ -4582,8 +4594,9 @@ function buildTutors(rows, me){
 }
 // Online status. The app pings while it is open; anyone seen in the last two
 // minutes shows as online. Only the alias and the dot are ever shown.
-function isOnline(ts){ return !!ts && (Date.now() - new Date(ts).getTime()) < 2*60*1000; }
+function isOnline(ts){ return ON.online && !!ts && (Date.now() - new Date(ts).getTime()) < 2*60*1000; }
 function seenLabel(ts){
+  if(!ON.online) return '';
   if(!ts) return '';
   const m = Math.round((Date.now() - new Date(ts).getTime())/60000);
   if(m < 2) return 'Online now';
@@ -4591,12 +4604,12 @@ function seenLabel(ts){
   const h = Math.round(m/60); if(h < 24) return 'Active '+h+'h ago';
   const d = Math.round(h/24); return d===1 ? 'Active yesterday' : 'Active '+d+' days ago';
 }
-const seenHtml = ts => ts ? `<span class="seen ${isOnline(ts)?'on':''}">${isOnline(ts)?'● ':''}${seenLabel(ts)}</span>` : '';
+const seenHtml = ts => ON.online && ts ? `<span class="seen ${isOnline(ts)?'on':''}">${isOnline(ts)?'● ':''}${seenLabel(ts)}</span>` : '';
 // An avatar with the little status dot.
-const avatarDot = (inner, ts, style) => `<span class="avwrap"><div class="avatar" style="${style||''}">${inner}</div><span class="odot ${isOnline(ts)?'on':''}" title="${seenLabel(ts)||'Not seen yet'}"></span></span>`;
+const avatarDot = (inner, ts, style) => `<span class="avwrap"><div class="avatar" style="${style||''}">${inner}</div>${ON.online ? `<span class="odot ${isOnline(ts)?'on':''}" title="${seenLabel(ts)||'Not seen yet'}"></span>` : ''}</span>`;
 let lastBeat = 0;
 function heartbeat(){
-  if(!A.user || !A.profile || Date.now() - lastBeat < 45000) return;
+  if(!ON.online || !A.user || !A.profile || Date.now() - lastBeat < 45000) return;
   lastBeat = Date.now();
   sbFetch('/rest/v1/sl_profiles?id=eq.'+A.user.id, { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ last_seen_at:new Date().toISOString() }) }).catch(function(){});
 }
