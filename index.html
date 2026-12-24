@@ -931,6 +931,19 @@ function renderHelp(c){
 }
 
 /* -------- HOME -------- */
+// Schedules saved before 8th period was asked about have no answer for it.
+function eighthNudgeHtml(){
+  const plan=myPlan(); if(!hasSchedule() || !plan || !plan.periods || plan.eighth) return '';
+  const e=eighthSlot();
+  return `<div class="card" style="margin-bottom:12px;border-color:#f3dcb4;background:#fffaf1">
+    <div style="font-weight:800">What do you have 8th period?</div><div class="tiny">So people know if you can meet ${minLabel(e.start)} to ${minLabel(e.end)}.</div>
+    <div class="chips" style="margin-top:10px">${[[RESOURCE,'📘 Resource'],[NO_CLASS,'🚪 No class'],['Class','📚 I have a class']].map(([v,l])=>`<button class="chip" onclick="saveEighth('${v}')">${l}</button>`).join('')}</div></div>`;
+}
+function saveEighth(v){
+  const plan=myPlan(); if(!plan) return;
+  sbFetch('/rest/v1/sl_availability?user_id=eq.'+A.user.id+'&note=like.'+encodeURIComponent(PLAN_NOTE+'*'), { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ note:PLAN_NOTE+JSON.stringify({ ...plan, eighth:v }) }) })
+    .then(loadData).then(()=>{ render(); toast('8th period saved'); }).catch(e=>toast(e.message));
+}
 function scheduleNudgeHtml(){
   if(!hasSchedule() || mySchedule().length || myPlan()) return '';
   return `<div class="card row" style="margin-bottom:12px;border-color:#f3dcb4;background:#fffaf1">
@@ -982,7 +995,7 @@ function renderHome(c){
       <div class="lead">${new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</div></div>
     </div>`;
   // The week's calendar comes first on both the student and tutor home.
-  c.innerHTML = head + weekHeadHtml() + weekStrip() + (S.mode==='tutor' && S.me.isTutor ? '' : yourClassesHtml()) + scheduleNudgeHtml() + checkinPromptHtml() + ratePromptHtml() + (S.mode==='tutor' && S.me.isTutor ? tutorDashboard() : helpNowHtml());
+  c.innerHTML = head + weekHeadHtml() + weekStrip() + (S.mode==='tutor' && S.me.isTutor ? '' : yourClassesHtml()) + scheduleNudgeHtml() + eighthNudgeHtml() + checkinPromptHtml() + ratePromptHtml() + (S.mode==='tutor' && S.me.isTutor ? tutorDashboard() : helpNowHtml());
 }
 
 // The administrator's home: what is waiting, where the gaps are, who is
@@ -1814,7 +1827,7 @@ function tutorsHtml(course){
       ${label('Free at a certain time')}
       <div class="row" style="gap:8px;flex-wrap:wrap">
         <input type="date" value="${esc(f.day||'')}" min="${ymd(new Date())}" onchange="setFilter('day',this.value)" style="${inputStyle}">
-        <select onchange="setFilter('time',this.value)" style="${inputStyle};background:#fff"><option value="">Any time</option>${TIME_SLOTS.map(x=>`<option ${f.time===x?'selected':''}>${x}</option>`).join('')}</select>
+        <select onchange="setFilter('time',this.value)" style="${inputStyle};background:#fff"><option value="">Any time</option>${SESSION_SLOTS.filter(x=>x.group==='8th period').map(x=>`<option value="${x.label}" ${f.time===x.label?'selected':''}>8th period · ${x.label}</option>`).join('')}${TIME_SLOTS.map(x=>`<option ${f.time===x?'selected':''}>${x}</option>`).join('')}</select>
       </div>
       ${label('Format')}
       ${chipRow('format', [['','Any'],['virtual','Virtual'],['person','In person']])}
@@ -2273,7 +2286,7 @@ function pickerHtml(){
   const chip=(on,label,fn,extra='')=>`<button class="chip ${on?'dept':''}" style="${on?'background:var(--blue)':''}" onclick="${fn}">${on?'✓ ':''}${esc(label)}${extra}</button>`;
   return `
     <div class="field" style="margin-top:12px"><label>When works for you? <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:600">Tick any that work, or none and the tutor picks.</span></label>
-      ${SLOT_GROUPS.filter(g=>SESSION_SLOTS.some(x=>x.group===g && slotShown(x))).map(g=>`<div class="tiny" style="margin:6px 0 4px;font-weight:800">${g}${g==='After school'?' <span style="font-weight:600">· one hour, off campus</span>':g==='Study hall'?' <span style="font-weight:600">· only when you both have one</span>':g==='8th period'?' <span style="font-weight:600">· when you both have Resource or no class</span>':''}</div>
+      ${SLOT_GROUPS.filter(g=>SESSION_SLOTS.some(x=>x.group===g && slotShown(x))).map(g=>`<div class="tiny" style="margin:6px 0 4px;font-weight:800">${g}${g==='After school'?' <span style="font-weight:600">· one hour, off campus</span>':g==='Study hall'?' <span style="font-weight:600">· only when you both have one</span>':g==='8th period'?' <span style="font-weight:600">· when neither of you has a class then</span>':''}</div>
         <div class="chips">${SESSION_SLOTS.filter(x=>x.group===g && slotShown(x)).map(x=>{ const r=pickerFree(x.label); return chip(pick.times.has(x.label), x.label, `pickToggle('times','${x.label}')`, r===null?'':r?'':' <span style="color:#c23b5e">busy</span>'); }).join('')}</div>`).join('')}
     </div>
     <div class="field" style="margin-bottom:0"><label>Where? <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:600">${chosen.length ? 'Tick any.' : 'Pick a time first, or leave it to the tutor.'}</span></label>
@@ -2332,11 +2345,11 @@ function freeAt(userId, dateKey, timeLabel){
   const min=slotMin(timeLabel); if(min===null || !dateKey) return { free:true };
   const blocks=blocksOn(userId, dateKey);
   const hit = b => min>=b.start_min && min<b.end_min;
-  // 8th period (2:45–3:30) works when the person has Resource or no class then.
+  // 8th period (2:45–3:30) works unless the person has a class then.
   // It has its own rule, so the class and study-hall checks don't apply.
   const sl=slotByLabel(timeLabel), wd=parseYmd(dateKey).getDay();
   const eighth = sl && sl.group==='8th period' && wd>=1 && wd<=5;
-  if(eighth && !eighthOpen(userId)) return { free:false, inClass:true, why: eighthOf(userId)==='Class' ? 'in class 8th period' : 'no Resource or free 8th period' };
+  if(eighth && eighthBusy(userId)) return { free:false, inClass:true, why:'in class 8th period' };
   const cls=eighth ? null : classesOn(userId, dateKey).find(hit);
   if(cls) return { free:false, inClass:true, why:'in class then ('+cls.note.slice(CLASS_NOTE.length)+', '+minLabel(cls.start_min)+'–'+minLabel(cls.end_min)+')' };
   const sd=eighth ? { inDay:false } : schoolDay(userId, dateKey, min);
@@ -2446,9 +2459,12 @@ const myStudyPeriods = () => { const p=myPlan(); return new Set(Object.entries((
 // 8th period: Resource, No class (gone home) or Class. Only the first two can tutor.
 const RESOURCE='Resource', NO_CLASS='No class', EIGHTH_OPEN=[RESOURCE, NO_CLASS];
 const eighthOf = userId => ((planOf(userId)||{}).eighth) || '';
-const eighthOpen = userId => EIGHTH_OPEN.includes(eighthOf(userId));
 const eighthSlot = () => SESSION_SLOTS.find(x=>x.group==='8th period') || { start:885, end:930 };
-const slotShown = x => x.group==='8th period' ? !!(A.user && eighthOpen(A.user.id)) : x.group!=='Study hall' || myStudyPeriods().has(x.period);
+// Blocked only for someone who said they have a class then (or whose older
+// schedule shows one). Not answered yet still counts as possible: the other
+// person has to accept, and the home screen asks for the answer.
+const eighthBusy = userId => eighthOf(userId)==='Class' || (!eighthOf(userId) && (S.availability||[]).some(b=>b.user_id===userId && isClassBlock(b) && !isPlanBlock(b) && b.start_min<eighthSlot().end && b.end_min>eighthSlot().start+10));
+const slotShown = x => x.group==='8th period' ? !!A.user && !eighthBusy(A.user.id) : x.group!=='Study hall' || myStudyPeriods().has(x.period);
 // The draft is { periods:{ '1':'Algebra 2', '2':'Study hall', … }, lunch:'B lunch' }.
 // Someone with an older, typed schedule gets each period matched by time, and
 // the class kept when the name they typed is a real class.
@@ -3621,7 +3637,7 @@ const defaultTaken = () => 'Grade ' + Math.max(6, Math.min(12, (S.me.grade||10) 
 // Availability is picked, not typed: days and times of day, stored as one
 // readable line such as "Mon, Wed · After school, Evenings".
 const AVAIL_DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-const AVAIL_TIMES=['Before school','After school','Evenings'];
+const AVAIL_TIMES=['Before school','8th period','After school','Evenings'];
 function togglePick(k, v){ const a=S.overlay.draft[k]; const i=a.indexOf(v); if(i<0) a.push(v); else a.splice(i,1); render(); }
 function availText(d){
   const days=AVAIL_DAYS.filter(x=>d.days.includes(x)), times=AVAIL_TIMES.filter(x=>d.times.includes(x));
