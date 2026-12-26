@@ -625,7 +625,7 @@ function renderInner(){
 }
 
 let menuOpen = false;
-const TAB_TITLES = { settings:'Settings', help:'Help', privacy:'Privacy', home:'Home Screen', classes:'Classes', calendar:'Calendar', tutoring:'Tutoring', community:'Community', profile:'Profile', 'admin-grades':'People to check', 'admin-requests':'All requests', 'admin-team':'Members', 'admin-need':'Tutor need', admin:'Board' };
+const TAB_TITLES = { settings:'Settings', help:'Help', privacy:'Privacy', home:'Home Screen', classes:'Classes', calendar:'Calendar', tutoring:'Tutoring', community:'Community', profile:'Profile', 'admin-grades':'People to check', 'admin-join':'Account requests', 'admin-requests':'All requests', 'admin-team':'Members', 'admin-need':'Tutor need', admin:'Board' };
 const isStaff = () => !!(A.profile && (A.profile.role==='admin' || A.profile.role==='board'));
 const hasGrade = () => !!(A.profile && A.profile.role==='student');   // staff accounts carry no grade
 // Administrators run the program; they are neither tutors nor tutees. No
@@ -800,6 +800,7 @@ function notifItems(){
     if(g.status==='rejected') out.push({ key:'grade:'+g.id+':rejected', at:g.reviewed_at||g.created_at||'', ic:'⚠️', t:g.course+(ON.grades ? ' grade wasn\'t verified' : ' wasn\'t cleared to tutor'), s:'Check it on your profile', go:()=>go('profile') });
   });
   // Staff: people waiting on a grade check
+  if(isStaff()) (S.joinAsks||[]).forEach(r=>out.push({ key:'join:'+r.email+r.created_at, at:r.created_at, ic:'✉️', t:r.real_name+' asked for an account', s:'Grade '+r.grade_level+' · '+r.email, go:()=>go('admin-join') }));
   if(isStaff()) (S.reports||[]).filter(r=>r.status==='open' && !isIssue(r)).forEach(r=>out.push({ key:'report:'+r.id, at:r.created_at, ic:'🚩', t:'A message was reported', s:(r.snapshot||'').slice(0,80), go:()=>go('home') }));
   if(isStaff() && S.pendingGrades) out.push({ key:'admin:pending:'+S.pendingGrades, at:new Date().toISOString(), ic:'✅', t:S.pendingGrades+' '+(S.pendingGrades===1?'person':'people')+(ON.grades ? ' waiting on a grade check' : ' waiting to be cleared to tutor'), s:'Tap to review', go:()=>go('admin-grades') });
   const seen=notifSeen();
@@ -853,6 +854,8 @@ function renderNav(){
       ${item('admin-requests','📋','Requests', adminOpenRequests().length ? `<span class="count">${adminOpenRequests().length}</span>` : '')}
       <hr>
       ${item('admin-team','🛡️','Members')}
+      <hr>
+      ${item('admin-join','✉️','Account requests', (S.joinAsks||[]).length ? `<span class="count">${S.joinAsks.length}</span>` : '')}
       <hr>
       ${item('admin-need','📊','Tutor need', needGapCount() ? `<span class="count">${needGapCount()}</span>` : '')}
       <hr>
@@ -916,6 +919,7 @@ function renderBody(){
   if(S.tab==='admin-grades') return renderAdminGrades(c);
   if(S.tab==='admin-requests') return renderAdminRequests(c);
   if(S.tab==='admin-team') return renderAdminTeam(c);
+  if(S.tab==='admin-join') return renderAccountRequests(c);
   if(S.tab==='admin-need') return renderTutorNeed(c);
   S.tab='home'; return renderHome(c);   // an unknown tab never shows an empty page
 }
@@ -972,6 +976,7 @@ function privacyHtml(){
   return p('What we keep','Your name, email, grade level, classes, the times you are free or busy, and your tutoring sessions. We do not ask for or keep letter grades.')
     + p('What other students see','Your alias, grade level, classes, a line about you if you write one, and when you are free or busy. Not your real name or email. The person you have a session with sees that session. If you ask for any tutor, every tutor of that class sees your alias, topic, note, day, times and place until one takes it.')
     + p('What the student board sees','Members\u2019 real names and emails, and the list of tutoring sessions, including the topic and any note. The board can also add and remove students, correct their name, grade or email, choose who is on the board, and make a one-time code for a student who needs a new password. It never sees a password.')
+    + p('Asking for an account','If you ask for an account on the sign-in page, the board and school administrators see the name, email and grade you typed. It is deleted if they decline, or after about 60 days if nobody answers.')
     + p('What school administrators see','The same as the board, plus who is waiting to be cleared to tutor, and any messages or check-ins from before those were turned off.')
     + p('Who runs the database','Whoever holds the database account can see everything stored. The data sits with Supabase, an outside company that hosts it.')
     + p('What we never do','No ads, and we never sell your information. We count visits to the site without a name.')
@@ -4142,9 +4147,42 @@ function renderAdminHub(c){
     <div class="lead">Tools for ${A.profile.role==='board' ? 'the board and administrators' : 'administrators'}.</div>
     ${boardStatsHtml()}
     ${isAdmin() ? tile('admin-grades','✅','People to check', S.pendingGrades ? S.pendingGrades+' waiting' : 'Nothing waiting', S.pendingGrades) : ''}
+    ${tile('admin-join','✉️','Account requests', (S.joinAsks||[]).length ? S.joinAsks.length+' waiting for an answer' : 'Nobody waiting', (S.joinAsks||[]).length)}
     ${tile('admin-requests','📋','All requests','Every tutoring request in the school')}
     ${tile('admin-team','🛡️','Members',isAdmin() ? 'Approve people, join codes, levels' : 'Add students and hand out join codes')}
     ${tile('admin-need','📊','Tutor need','Where students need help and there are too few tutors', needGapCount())}`;
+}
+// People who asked for an account on the sign-in page. Adding one puts them on
+// the Members list as a student and shows the join code to hand over.
+const joinCodes = [];   // added just now, on this screen only; Members keeps every unused code
+function renderAccountRequests(c){
+  if(!isStaff()) return go('home');
+  const rows=S.joinAsks||[];
+  c.innerHTML = `
+    <button class="back" onclick="go(isAdmin()?'home':'admin')">‹ ${isAdmin() ? 'Home' : A.profile.role==='board' ? 'Board' : 'Administration'}</button>
+    <h2 class="title">Account requests</h2>
+    <div class="lead">People who asked to join from the sign-in page. Only add someone you know is a student here.</div>
+    ${joinCodes.map(x=>`<div class="card" style="border-color:#bfe6cf;background:#f3fbf6"><div class="row" style="flex-wrap:wrap"><div style="flex:1;min-width:180px"><div style="font-weight:800">✅ ${esc(x.name)} is added</div>
+      <div class="tiny">Give them this code in person, not by email. They press Create an account and use ${esc(x.email)}.</div></div>
+      <button class="btn sm" onclick="copyCode('${esc(x.code)}', this)">Copy ${esc(x.code)}</button></div></div>`).join('')}
+    ${rows.length ? rows.map((r,i)=>`<div class="card"><div class="row" style="flex-wrap:wrap"><div class="avatar" style="background:${courseColor('')}">${initials(r.real_name)}</div>
+      <div style="flex:1;min-width:160px"><div style="font-weight:800;overflow-wrap:anywhere">${esc(r.real_name)} <span class="tiny">· Grade ${Number(r.grade_level)}</span></div>
+        <div class="tiny" style="overflow-wrap:anywhere">${esc(r.email)} · asked ${esc(new Date(r.created_at).toLocaleDateString())}</div></div>
+      <button class="btn sm gray" onclick="answerAccount(${i}, false, this)">Decline</button>
+      <button class="btn sm green" onclick="answerAccount(${i}, true, this)">Add</button></div></div>`).join('')
+      : `<div class="empty"><div class="em">✉️</div>${joinCodes.length ? 'That\u2019s everyone.' : 'Nobody is waiting.'}</div>`}`;
+}
+async function answerAccount(i, add, btn){
+  const r=(S.joinAsks||[])[i]; if(!r) return;
+  if(!add && !confirm('Decline '+r.real_name+'? Their request is deleted. They can ask again.')) return;
+  btn.disabled=true;
+  try {
+    const code=await sbFetch('/rest/v1/rpc/sl_answer_account_request', { method:'POST', body:JSON.stringify({ p_email:r.email, p_add:add }) });
+    if(add) joinCodes.unshift({ name:r.real_name, email:r.email, code });
+    S.joinAsks=S.joinAsks.filter(x=>x!==r);
+    toast(add ? r.real_name+' added' : 'Request declined');
+  } catch(e){ toast(e.message); await loadData().catch(()=>{}); }
+  render();
 }
 // High-need classes: the badge on the Tutor need button.
 const needGapCount = () => needRows().filter(r=>r.gap==='high').length;
@@ -4622,8 +4660,30 @@ function renderAuth(){
       '<div class="field"><label>Choose a password</label>' + pw('su_pass', 'At least '+PASS_MIN+' characters', 'new-password') + '</div>' + msg +
       '<button class="btn" onclick="doSignUp()"' + (A.authBusy ? ' disabled' : '') + '>' + (A.authBusy ? (again ? 'Saving…' : 'Creating account…') : (again ? 'Save password' : 'Create account')) + '</button>' +
       links(link('signin', again ? 'Back to sign in' : 'I already have an account')) +
-      '<div class="auth-foot">No code? Ask an administrator or a board member. Other students see an alias, not your real name. '+link('privacy','Privacy')+'</div>');
+      '<div class="auth-foot">No code? '+link('askaccount','Request an account')+'<br>Other students see an alias, not your real name. '+link('privacy','Privacy')+'</div>');
     wireAuthForm('doSignUp', 'su_email');
+    return;
+  }
+
+  if(A.authView === 'askaccount'){
+    body.innerHTML = card(logo +
+      '<h2>Request an account</h2>' +
+      '<div class="lead">This goes to the SilverCircle board. If they add you, they give you a join code in person.</div>' +
+      '<div class="field"><label>First and last name</label><input id="ra_name" autocomplete="name" maxlength="80" value="' + v('ra_name') + '"></div>' +
+      '<div class="field"><label>Email address</label><input id="ra_email" type="email" autocomplete="email" maxlength="200" placeholder="The one you will sign in with" value="' + v('ra_email') + '"></div>' +
+      '<div class="field"><label>Grade</label><select id="ra_grade"><option value="">Pick your grade</option>' + [9,10,11,12].map(g => '<option value="' + g + '"' + (d.ra_grade === String(g) ? ' selected' : '') + '>Grade ' + g + '</option>').join('') + '</select></div>' + msg +
+      '<button class="btn" onclick="doAskAccount()"' + (A.authBusy ? ' disabled' : '') + '>' + (A.authBusy ? 'Sending…' : 'Send request') + '</button>' +
+      links(link('signin', 'Back to sign in'), link('signup', 'I have a code')) +
+      '<div class="auth-foot">Only the board and school administrators see this. '+link('privacy','Privacy')+'</div>');
+    wireAuthForm('doAskAccount', 'ra_name');
+    return;
+  }
+
+  if(A.authView === 'asked'){
+    body.innerHTML = card(logo +
+      '<h2>Request sent</h2>' +
+      '<p style="margin:0 0 14px;font-size:14px;line-height:1.5">The board will look at it. If they add you, a board member gives you a <strong>join code</strong> in person. Then come back here and press Create an account.</p>' +
+      '<button class="btn" onclick="authGo(\'signin\')">Done</button>');
     return;
   }
 
@@ -4649,7 +4709,9 @@ function renderAuth(){
     '<div class="field"><label>Password</label>' + pw('si_pass') + '</div>' + msg +
     '<button class="btn" onclick="doSignIn()"' + (A.authBusy ? ' disabled' : '') + '>' + (A.authBusy ? 'Signing in…' : 'Sign in') + '</button>' +
     links(link('signup', 'Create an account'), link('reset', 'Forgotten password?')) +
-    '<div class="auth-foot">New here? You need the one-time join code from the school.<br>Other students see an alias, not your real name. '+link('privacy','Privacy')+'</div>');
+    '<div style="border-top:1px solid var(--line);margin-top:16px;padding-top:14px"><div class="tiny" style="text-align:center;margin-bottom:8px">New here and don\u2019t have a join code?</div>' +
+    '<button type="button" class="btn ghost" style="margin-top:0" onclick="authGo(\'askaccount\')">✉️ Request an account</button></div>' +
+    '<div class="auth-foot">Other students see an alias, not your real name. '+link('privacy','Privacy')+'</div>');
   wireAuthForm('doSignIn', 'si_user');
 }
 
@@ -4768,6 +4830,22 @@ async function doSignUp(){
   }
 }
 
+async function doAskAccount(){
+  if(A.authBusy) return;
+  const g = id => (($(id)||{}).value || '').trim();
+  const name = g('ra_name'), email = g('ra_email').toLowerCase(), grade = g('ra_grade');
+  keepDraft(['ra_name','ra_email','ra_grade']); A.authMsg = '';
+  if(name.length < 3) A.authMsg = 'Type your first and last name.';
+  else if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) A.authMsg = 'That is not an email address.';
+  else if(!grade) A.authMsg = 'Pick your grade.';
+  if(A.authMsg) return render();
+  A.authBusy = true; render();
+  try {
+    await sbFetch('/rest/v1/rpc/sl_request_account', { method:'POST', body:JSON.stringify({ p_email:email, p_name:name, p_grade:Number(grade) }) });
+    A.draft = null; A.authView = 'asked';
+  } catch(e){ A.authMsg = e.message; }
+  A.authBusy = false; render();
+}
 async function doReset(){
   const email = ((document.getElementById('rs_email')||{}).value || '').trim();
   keepDraft(['rs_email']);
@@ -4862,7 +4940,7 @@ async function ensureFreshToken(){
   if(!A.token || !A.refresh) return;
   if(tokenExp() - Date.now() < 5*60*1000) { try { await refreshSession(); } catch(e) {} }
 }
-function clearSession(){ try{ localStorage.removeItem(AUTH_LS); }catch(e){} A.token=null; A.refresh=null; A.user=null; A.profile=null; }
+function clearSession(){ joinCodes.length=0; S.joinAsks=[]; try{ localStorage.removeItem(AUTH_LS); }catch(e){} A.token=null; A.refresh=null; A.user=null; A.profile=null; }
 
 async function loadProfile(){
   const rows = await sbFetch('/rest/v1/sl_profiles?select=*&id=eq.' + A.user.id);
@@ -4987,7 +5065,7 @@ async function loadData(){
   if(!A.user) return;
   const me = A.user.id;
   if(dataLoaded) { try { await loadProfile(); } catch(e) {} }   // background refreshes pick up profile changes too
-  let [classes, tcourses, reqs, events, tutors, posts, myGrades, pendingGrades, materials, roster, presence, people, allReqs, inbox, settings, groups, groupMembers, ratings, reports, allGrades, avail, checkins, helpWanted, openReqs, schoolDays] = await Promise.all([
+  let [classes, tcourses, reqs, events, tutors, posts, myGrades, pendingGrades, materials, roster, presence, people, allReqs, inbox, settings, groups, groupMembers, ratings, reports, allGrades, avail, checkins, helpWanted, openReqs, schoolDays, joinAsks] = await Promise.all([
     sbFetch('/rest/v1/sl_student_classes?select=course&user_id=eq.'+me+'&order=created_at'),
     sbFetch('/rest/v1/sl_tutor_courses?select=course,grade,year,availability&user_id=eq.'+me+'&order=created_at'),
     sbFetch('/rest/v1/sl_requests?select=*&or=(student_id.eq.'+me+',tutor_id.eq.'+me+')&order=created_at.desc'),
@@ -5014,6 +5092,7 @@ async function loadData(){
     !ON.checkins ? Promise.resolve([]) : sbFetch('/rest/v1/sl_help_wanted?select=*').catch(()=>[]),
     isAdmin() ? Promise.resolve(null) : sbFetch('/rest/v1/sl_open_requests?select=*&order=created_at').catch(()=>null),
     sbFetch('/rest/v1/sl_school_days?select=*&order=start_date').catch(()=>null),
+    isStaff() ? sbFetch('/rest/v1/sl_account_requests?select=*&order=created_at').catch(()=>[]) : Promise.resolve([]),
   ]);
   const fixC = rows => (rows||[]).map(r => r && r.course ? { ...r, course: canon(r.course) } : r);
   classes=fixC(classes); tcourses=fixC(tcourses); reqs=fixC(reqs); events=fixC(events); tutors=fixC(tutors); posts=fixC(posts); myGrades=fixC(myGrades); materials=fixC(materials); roster=fixC(roster); allReqs=fixC(allReqs);
@@ -5046,6 +5125,7 @@ async function loadData(){
   S.openReqs = fixC(openReqs||[]);
   S.schoolReady = Array.isArray(schoolDays);
   S.schoolDays = schoolDays||[];
+  S.joinAsks = joinAsks||[];
   S.helpWanted = fixC(helpWanted||[]);
   S.reports = reports||[];
   S.allGrades = fixC(allGrades||[]);
