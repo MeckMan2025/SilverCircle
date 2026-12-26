@@ -2479,7 +2479,10 @@ function scheduleDraft(){
   });
   return out;
 }
+// The real classes in a schedule: no study halls, and PE counts once.
+const scheduleCourses = d => [...new Set(Object.values((d&&d.periods)||{}).map(v=>isPE(v)?PE_DAILY:v))].filter(x=>ALL_COURSES.includes(x));
 function classChoices(){
+  if(S.setup) return { mine:[], rest:DEPTS.map(d=>({ d, cs:d.courses.filter(x=>x!==PE_DAILY) })).filter(x=>x.cs.length) };   // first time: every class
   const mine=(S.setup && S.setup.taking && S.setup.taking.length ? S.setup.taking : (S.myClasses||[])).filter(x=>ALL_COURSES.includes(x));
   return { mine, rest: DEPTS.map(d=>({ d, cs:d.courses.filter(x=>!mine.includes(x)) })).filter(x=>x.cs.length) };
 }
@@ -3410,8 +3413,8 @@ function renderProfile(c){
 }
 
 /* -------- FIRST-RUN SETUP -------- */
-// Four short steps the first time someone signs in: grade, classes now,
-// classes taken (with the grade earned), and whether they want to tutor.
+// Short steps the first time someone signs in: grade, class schedule (which is
+// also their list of classes), classes taken, and whether they want to tutor.
 // Classes taken are the only ones a person may tutor.
 const LETTERS=['A+','A','A-','B+','B','B-','C+','C','C-','D+','D','D-'];
 // How a tutor wants to be paid: service hours, money, or both. A student
@@ -3436,13 +3439,12 @@ function setupState(){
   return S.setup;
 }
 function renderSetup(c){
-  const st=setupState(), step=st.step, total=7;
-  const bar=`<div class="progress">${[1,2,3,4,5,6,7].map(i=>`<span class="${i<=step?'on':''}"></span>`).join('')}</div>`;
-  const chipsFor = (sel, fn) => DEPTS.map(dep=>`<div class="sectlabel" style="margin-top:12px">${dep.emoji} ${dep.name}</div><div class="chips">
-      ${dep.courses.map(course=>`<button class="chip ${sel(course)?'dept':''}" style="${sel(course)?'background:'+dep.color:''}" onclick="${fn}('${esc(course)}')">${sel(course)?'✓ ':''}${esc(course)}</button>`).join('')}
-    </div>`).join('');
+  const st=setupState(), step=st.step;
+  const bar=`<div class="progress">${[1,2,3,4,5,6].map(i=>`<span class="${i<=step?'on':''}"></span>`).join('')}</div>`;
+  // One dropdown that adds a class at a time, grouped by subject.
+  const addClass = (label, has, fn) => `<select aria-label="${label}" style="width:100%;padding:11px 12px;border:1.5px solid #e5e2f0;border-radius:11px;font:inherit;font-size:14px;background:#fff" onchange="if(this.value) ${fn}(this.value)"><option value="">＋ ${label}…</option>${DEPTS.map(dep=>{ const cs=dep.courses.filter(x=>!has(x)); return cs.length ? `<optgroup label="${dep.emoji} ${esc(dep.name)}">${cs.map(x=>`<option>${esc(x)}</option>`).join('')}</optgroup>` : ''; }).join('')}</select>`;
   const nav = (backStep, nextLabel, nextFn, disabled) => `<div class="row" style="gap:8px;margin-top:18px">
-      ${backStep && !(backStep===1 && !hasGrade()) ? `<button class="btn gray" style="flex:1" onclick="S.setup.step=${backStep};render()">Back</button>` : (S.setupForce ? `<button class="btn gray" style="flex:1" onclick="S.setupForce=false;S.setup=null;render()">Cancel</button>` : '')}
+      ${backStep && !(backStep===1 && !hasGrade()) ? `<button class="btn gray" style="flex:1" onclick="A.setupMsg='';S.setup.step=${backStep};render()">Back</button>` : (S.setupForce ? `<button class="btn gray" style="flex:1" onclick="S.setupForce=false;S.setup=null;render()">Cancel</button>` : '')}
       <button class="btn" style="flex:2" ${disabled?'disabled':''} onclick="${nextFn}">${nextLabel}</button>
     </div>`;
   let body='';
@@ -3452,28 +3454,32 @@ function renderSetup(c){
       <div class="chips" style="justify-content:center">${GRADE_LEVELS.map(g=>`<button class="chip ${st.grade===g?'dept':''}" style="${st.grade===g?'background:var(--blue-d)':''};padding:12px 18px;font-size:15px" onclick="S.setup.grade=${g};render()">Grade ${g}</button>`).join('')}</div>
       ${nav(0, 'Next', 'S.setup.step=2;render()', !st.grade)}`;
   } else if(step===2){
-    body = `<h2>${hasGrade() ? 'What are you taking this year?' : 'Welcome, '+esc(A.profile.student_alias)}</h2>
-      <div class="lead">${hasGrade() ? 'Tap every class. These fill your sidebar.' : 'Which classes do you want to follow? These fill your sidebar. Skip if none.'}</div>
-      ${chipsFor(c=>st.taking.includes(c), 'setupToggleTaking')}
-      ${nav(1, st.taking.length ? 'Next · '+st.taking.length+' class'+(st.taking.length===1?'':'es') : 'Next', 'S.setup.step=3;render()', false)}`;
+    // The schedule is also the list of classes: whatever is picked here fills
+    // the sidebar, so nobody is asked for their classes twice.
+    S.schedDraft = S.schedDraft || scheduleDraft();
+    if(!st.extra){ const inPlan=scheduleCourses(S.schedDraft); st.extra=st.taking.filter(x=>!inPlan.includes(x)); }
+    const inPlan=scheduleCourses(S.schedDraft), extra=st.extra.filter(x=>!inPlan.includes(x));
+    body = `<h2>${hasGrade() ? "What's your class schedule?" : 'Welcome, '+esc(A.profile.student_alias)}</h2>
+      <div class="lead">${hasGrade() ? '' : "What's your class schedule? "}These classes fill your sidebar, and nobody can book you during class.</div>
+      <div style="text-align:left">${scheduleEditorHtml(S.schedDraft)}
+        <div class="card"><div style="font-weight:800;font-size:14px">Any other classes?</div>
+          <div class="tiny" style="margin:2px 0 10px">Add your 8th period class, or one you have next semester. Skip this if there are none.</div>
+          ${extra.map(course=>`<div class="takenrow"><span class="nm">${courseEmoji(course)} ${esc(course)}</span><button class="mini" aria-label="Remove ${esc(course)}" onclick="setupToggleExtra('${esc(course)}')">✕</button></div>`).join('')}
+          ${addClass('Add a class', x=>inPlan.includes(x)||extra.includes(x), 'setupToggleExtra')}</div></div>
+      ${nav(1, 'Next', 'setupScheduleNext()', false)}`;
   } else if(step===3){
     const picked=Object.keys(st.taken);
     body = `<h2>Which classes have you already taken?</h2>
-      <div class="lead">Finished classes only. These are the classes you will be able to tutor, once ${ON.grades ? 'an administrator checks the grade' : 'the school clears you'}.</div>
-      ${chipsFor(c=>!!st.taken[c], 'setupToggleTaken')}
-      ${picked.length ? `<div class="sectlabel" style="margin-top:16px">${ON.grades ? 'Grades' : 'When you took them'}</div><div class="card" style="padding:4px 14px">
+      <div class="lead">Only finished classes you might want to tutor, once ${ON.grades ? 'an administrator checks the grade' : 'the school clears you'}. Skip this if you just want help.</div>
+      <div class="card" style="text-align:left">
         ${picked.map(course=>`<div class="takenrow"><span class="nm">${courseEmoji(course)} ${esc(course)}</span>
-          ${ON.grades ? `<select onchange="S.setup.taken['${esc(course)}'].grade=this.value">${LETTERS.map(g=>`<option ${st.taken[course].grade===g?'selected':''}>${g}</option>`).join('')}</select>` : ''}
-          <select onchange="S.setup.taken['${esc(course)}'].year=this.value">${TAKEN_GRADES.map(y=>`<option ${st.taken[course].year===y?'selected':''}>${y}</option>`).join('')}</select>
-        </div>`).join('')}</div>` : ''}
-      ${nav(2, picked.length ? 'Next · '+picked.length+' taken' : 'Next · none yet', 'S.setup.step='+(hasSchedule()?4:5)+';render()', false)}`;
+          ${ON.grades ? `<select aria-label="Grade in ${esc(course)}" onchange="S.setup.taken['${esc(course)}'].grade=this.value">${LETTERS.map(g=>`<option ${st.taken[course].grade===g?'selected':''}>${g}</option>`).join('')}</select>` : ''}
+          <select aria-label="When you took ${esc(course)}" onchange="S.setup.taken['${esc(course)}'].year=this.value">${TAKEN_GRADES.map(y=>`<option ${st.taken[course].year===y?'selected':''}>${y}</option>`).join('')}</select>
+          <button class="mini" aria-label="Remove ${esc(course)}" onclick="setupToggleTaken('${esc(course)}')">✕</button>
+        </div>`).join('')}
+        <div style="${picked.length?'margin-top:10px':''}">${addClass('Add a class you took', x=>!!st.taken[x], 'setupToggleTaken')}</div></div>
+      ${nav(2, picked.length ? 'Next · '+picked.length+' taken' : 'Skip', 'S.setup.step=4;render()', false)}`;
   } else if(step===4){
-    S.schedDraft = S.schedDraft || scheduleDraft();
-    body = `<h2>What's your class schedule?</h2>
-      <div class="lead">Pick your class for each period, mark your study hall if you have one, and say which lunch you have. Tutoring can't be booked during class.</div>
-      <div style="text-align:left">${scheduleEditorHtml(S.schedDraft)}</div>
-      ${nav(3, 'Next', 'setupScheduleNext()', false)}`;
-  } else if(step===5){
     const taken=Object.keys(st.taken);
     const wantsTutor = st.use==='tutor' || st.use==='both';
     const opt=(v,em,title,sub,off)=>`<button class="bigopt ${st.use===v?'on':''}" ${off?'disabled style="opacity:.55"':''} onclick="S.setup.use='${v}';render()"><span class="em">${em}</span><span><b>${title}</b><small>${sub}</small></span></button>`;
@@ -3483,13 +3489,13 @@ function renderSetup(c){
       ${opt('tutor','🎓','Help others','Tutor the classes you have taken and earn service hours.', !taken.length)}
       ${opt('both','🤝','Both','Get help in some classes, tutor in others.', !taken.length)}
       ${!taken.length ? `<div class="tiny" style="margin:4px 2px 0">Tutoring needs at least one class you have taken — go back a step to add some.</div>` : ''}
-      ${wantsTutor && taken.length ? nav(hasSchedule()?4:3, 'Next', 'S.setup.step=6;render()', false) : nav(hasSchedule()?4:3, 'Finish', 'finishSetup(this)', false)}`;
-  } else if(step===6){
+      ${wantsTutor && taken.length ? nav(3, 'Next', 'S.setup.step=5;render()', false) : nav(3, 'Finish', 'finishSetup(this)', false)}`;
+  } else if(step===5){
     const taken=Object.keys(st.taken);
     body = `<h2>Which of these will you tutor?</h2>
       <div class="lead">The classes you have taken. Tap the ones you are happy to help with.</div>
       <div class="chips" style="justify-content:center">${taken.map(course=>`<button class="chip ${st.tutorPick.includes(course)?'dept':''}" style="${st.tutorPick.includes(course)?'background:'+courseColor(course):''}" onclick="setupTogglePick('${esc(course)}')">${st.tutorPick.includes(course)?'✓ ':''}${esc(course)}</button>`).join('')}</div>
-      ${nav(5, st.tutorPick.length ? 'Next · '+st.tutorPick.length+' class'+(st.tutorPick.length===1?'':'es') : 'Pick at least one', 'S.setup.step=7;render()', !st.tutorPick.length)}`;
+      ${nav(4, st.tutorPick.length ? 'Next · '+st.tutorPick.length+' class'+(st.tutorPick.length===1?'':'es') : 'Pick at least one', 'S.setup.step=6;render()', !st.tutorPick.length)}`;
   } else {
     body = `<h2>When can you tutor?</h2>
       <div class="lead">Students see this when they look for a tutor. You can change it any time.</div>
@@ -3505,7 +3511,7 @@ function renderSetup(c){
         <div class="tiny" style="margin-top:6px">Students see this when they request you. If you pick both, they choose.</div>` : ''}
         <div class="field" style="margin-top:12px"><label>A line about you (optional)</label><input id="su_bio" value="${esc(st.bio)}" maxlength="140" placeholder="e.g. Math clicked for me late, so I get where it's confusing." oninput="S.setup.bio=this.value"></div>
       </div>
-      ${nav(6, 'Finish', 'finishSetup(this)', false)}`;
+      ${nav(5, 'Finish', 'finishSetup(this)', false)}`;
   }
 
   c.innerHTML = `<div class="auth-wrap"><div class="auth-card setup-card"><div class="auth-logo" aria-label="Silver Circle"></div>${bar}${body}${A.setupMsg ? '<div class="auth-msg err">'+esc(A.setupMsg)+'</div>' : ''}</div></div>`;
@@ -3524,9 +3530,10 @@ async function syncTakenClaims(taken){
 }
 function setupScheduleNext(){
   const bad=scheduleProblem(S.schedDraft); if(bad){ A.setupMsg=bad; return render(); }
-  A.setupMsg=''; S.setup.sched={ periods:{ ...S.schedDraft.periods }, lunch:S.schedDraft.lunch, eighth:S.schedDraft.eighth }; S.setup.step=5; render();
+  A.setupMsg=''; S.setup.sched={ periods:{ ...S.schedDraft.periods }, lunch:S.schedDraft.lunch, eighth:S.schedDraft.eighth };
+  S.setup.taking=[...new Set(scheduleCourses(S.schedDraft).concat(S.setup.extra||[]))]; S.setup.step=3; render();
 }
-function setupToggleTaking(course){ const a=S.setup.taking, i=a.indexOf(course); if(i<0) a.push(course); else a.splice(i,1); render(); }
+function setupToggleExtra(course){ const a=S.setup.extra, i=a.indexOf(course); if(i<0) a.push(course); else a.splice(i,1); render(); }
 function setupToggleTaken(course){ const t=S.setup.taken; if(t[course]){ delete t[course]; S.setup.tutorPick=S.setup.tutorPick.filter(x=>x!==course); } else t[course]={ grade:DEF_GRADE, year:defaultTaken() }; render(); }
 function setupTogglePick(course){ const a=S.setup.tutorPick, i=a.indexOf(course); if(i<0) a.push(course); else a.splice(i,1); render(); }
 function setupPick(k,v){ const a=S.setup[k], i=a.indexOf(v); if(i<0) a.push(v); else a.splice(i,1); render(); }
