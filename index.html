@@ -664,7 +664,7 @@ function renderHoursLog(c){
   c.innerHTML=`
     <button class="back" onclick="closeView()">‹ Back</button>
     <h2 class="title">Service hours</h2>
-    <div class="lead">Every completed tutoring session. Each one counts the minutes it ran.</div>
+    <div class="lead">Every completed tutoring session. Each one counts the minutes it ran, once the student confirms them.${S.incoming.some(r=>r.status==='clocked') ? ' <b>'+S.incoming.filter(r=>r.status==='clocked').reduce((a,r)=>a+sessMin(r),0)+' minutes are waiting to be confirmed.</b>' : ''}</div>
     <div class="statgrid" style="grid-template-columns:repeat(3,1fr)">
       <div class="stat"><div class="n" style="color:var(--green)">${hoursLabel(total)}</div><div class="l">hours</div></div>
       <div class="stat"><div class="n" style="color:var(--blue-d)">${rows.length}</div><div class="l">session${rows.length===1?'':'s'}</div></div>
@@ -674,7 +674,40 @@ function renderHoursLog(c){
       <div class="card">${list.map(r=>`<div class="listrow" style="cursor:default"><span class="dot" style="background:${courseColor(r.course)}"></span>
         <span class="t" style="font-weight:700">${r.date?esc(fmtDate(r.date)):'No date'} · ${esc(r.course)} <span class="tiny">· with ${esc(r.student_alias||'a student')}${r.note==='Logged by hand'?' · logged by hand':''}</span></span>
         <span class="r">${sessMin(r)} min</span></div>`).join('')}</div>`).join('')
-      : '<div class="empty"><div class="em">⏱️</div>No completed sessions yet. Clock out after a session and it shows up here.</div>'}`;
+      : '<div class="empty"><div class="em">⏱️</div>No completed sessions yet. Clock out after a session, and once the student confirms it shows up here.</div>'}`;
+}
+// Every session that is over, on both sides: done, waiting to be confirmed,
+// never clocked out, or called off. Newest first. Opened from Account.
+function pastSessions(){
+  const now=Date.now(), today=ymd(new Date());
+  return [...S.incoming, ...S.myRequests].filter(r=>['done','clocked','cancelled'].includes(r.status) || (r.status==='accepted' && r.date && (r.date<today || (sessionEnd(r) && now>=sessionEnd(r).getTime()))))
+    .sort((a,b)=>(b.date||'').localeCompare(a.date||'') || (slotMin(splitOptions(b.time)[0])||0)-(slotMin(splitOptions(a.time)[0])||0));
+}
+function historyCardHtml(){
+  const n=pastSessions().length;
+  return `<div class="sectlabel">Session history</div>
+    <div class="card row" role="button" tabindex="0" style="cursor:pointer" onclick="openView({type:'history'})" onkeydown="if(event.key==='Enter')openView({type:'history'})"><div style="font-size:22px">🗂️</div>
+      <div style="flex:1;min-width:0"><div style="font-weight:800">See past sessions</div><div class="tiny">${n ? n+' session'+(n===1?'':'s')+', tutoring and getting help' : 'They show up here once they are over'}</div></div><div style="color:var(--muted)">›</div></div>`;
+}
+function renderHistory(c){
+  const me=A.user.id, all=pastSessions(), f=S.overlay.side||'all', isT=r=>r.tutor_id===me;
+  const both=all.some(isT) && all.some(r=>!isT(r));
+  const rows=all.filter(r=>!both || f==='all' || (f==='tutor')===isT(r));
+  const pill={ done:['Done','background:#e4f6ec;color:#2e9b6a'], clocked:['Waiting to be confirmed','background:#fff3e0;color:#b26a00'], accepted:['Not clocked out','background:#fff3e0;color:#b26a00'], cancelled:['Cancelled','background:#fdecef;color:#c23b5e'] };
+  const byMonth={}; rows.forEach(r=>{ const k=(r.date||'').slice(0,7); (byMonth[k]=byMonth[k]||[]).push(r); });
+  const btn=r=> r.status==='accepted' && isT(r) && canComplete(r) ? `<button class="btn sm green" onclick="showClockOut('${r.id}')">Clock out</button>` : r.status==='clocked' && !isT(r) ? `<button class="btn sm green" onclick="showClockOut('${r.id}')">Confirm</button>` : '';
+  c.innerHTML=`
+    <button class="back" onclick="closeView()">‹ Back</button>
+    <h2 class="title">Session history</h2>
+    <div class="lead">Your past sessions, newest first. Only finished sessions the student confirmed count toward service hours.</div>
+    ${both ? `<div class="seg" style="margin-bottom:6px">${[['all','All'],['tutor','🎓 Tutoring'],['student','📖 Getting help']].map(([v,l])=>`<button class="${f===v?'on':''}" onclick="S.overlay.side='${v}';render()">${l}</button>`).join('')}</div>` : ''}
+    ${rows.length ? Object.entries(byMonth).map(([k,list])=>`<div class="sectlabel">${k ? parseYmd(k+'-01').toLocaleDateString(undefined,{month:'long',year:'numeric'}) : 'No date'}</div>
+      ${list.map(r=>{ const [w,st]=pill[r.status]; return `<div class="card"><div class="row" style="flex-wrap:wrap"><div class="avatar" style="background:${courseColor(r.course)}">${courseEmoji(r.course)}</div>
+        <div style="min-width:0;flex:1"><div style="font-weight:800">${esc(r.course)}</div>
+          <div class="tiny">${isT(r) ? 'You tutored '+esc(r.student_alias||'a student') : 'Tutored by '+esc(r.tutor_alias||'a tutor')}${r.topic ? ' · '+esc(r.topic) : ''}</div>
+          <div class="tiny">${r.date ? esc(fmtDate(r.date)) : 'No date'}${r.time ? ' · '+esc(r.time) : ''}${r.location ? ' · 📍 '+esc(r.location) : ''}${r.status==='done'||r.status==='clocked' ? ' · <b>'+sessMin(r)+' min</b>' : ''}</div></div>
+        <span class="pill" style="${st}">${w}</span>${btn(r)}</div></div>`; }).join('')}`).join('')
+      : '<div class="empty"><div class="em">🗂️</div>No past sessions yet.</div>'}`;
 }
 function openIssues(){ return isStaff() ? (S.reports||[]).filter(r=>r.status==='open' && isIssue(r)) : []; }
 function issueBtnHtml(){
@@ -741,7 +774,9 @@ function notifItems(){
     if(r.status==='accepted') out.push({ key:'req:'+r.id+':accepted', at:when(r), ic:'✅', t:(r.student_alias||'A student')+' confirmed '+r.course, s:fmtDate(r.date)+(r.time?' · '+r.time:''), go:()=>go('tutoring') });
     if(r.status==='cancelled') out.push({ key:'req:'+r.id+':cancelled', at:when(r), ic:'✕', t:r.course+' with '+(r.student_alias||'a student')+' cancelled', s:fmtDate(r.date), go:()=>go('tutoring') });
   });
-  toClockOut().forEach(r=>out.push({ key:'out:'+r.id, at:sessionEnd(r).toISOString(), ic:'⏱️', t:'Clock out: '+r.course+' with '+(r.student_alias||'your student'), s:'Ended '+fmtDate(r.date)+' at '+clock(sessionEnd(r))+' · tap to log your time', go:()=>showClockOut(r.id) }));
+  toConfirm().forEach(r=>out.push({ key:'conf:'+cardKey(r), at:r.done_at, ic:'✅', t:'Confirm your '+r.course+' session', s:(r.tutor_alias||'Your tutor')+' clocked out '+sessMin(r)+' minutes · '+fmtDate(r.date), go:()=>showClockOut(r.id) }));
+  (S.incoming||[]).filter(r=>r.status==='done' && r.planned_minutes!=null).forEach(r=>out.push({ key:'confd:'+r.id, at:r.done_at, ic:'🎉', t:(r.student_alias||'Your student')+' confirmed '+sessMin(r)+' minutes', s:r.course+' · '+fmtDate(r.date), go:()=>openView({type:'hours'}) }));
+  toClockOut().forEach(r=>out.push({ key:'out:'+cardKey(r), at:sessionEnd(r).toISOString(), ic:'⏱️', t:(saidNo(r) ? saidWhat(r) : 'Clock out: '+r.course+' with '+(r.student_alias||'your student')), s:(saidNo(r) ? r.course+' · check your clock out · ' : '')+'Ended '+fmtDate(r.date)+' at '+clock(sessionEnd(r))+' · tap to log your time', go:()=>showClockOut(r.id) }));
   openForMe().forEach(r=>out.push({ key:'open:'+r.id, at:r.created_at, ic:'🙋', t:'Open request: '+r.course, s:fmtDate(r.date)+' · '+splitOptions(r.time).join(' or '), go:()=>{ S.mode='tutor'; go('tutoring'); } }));
   // Replies to my posts
   const mine=new Set((S.posts||[]).filter(p=>p.author_id===me).map(p=>p.id));
@@ -997,7 +1032,7 @@ function yourClassesHtml(){
   // Each class across the screen: how many tutors it has, where your request
   // stands, and one button: message your tutor, or find one if you have none.
   const row = cs => {
-    const reqs = S.myRequests.filter(x=>x.course===cs && x.tutor_id && ['pending','offered','accepted','done'].includes(x.status));
+    const reqs = S.myRequests.filter(x=>x.course===cs && x.tutor_id && ['pending','offered','accepted','clocked','done'].includes(x.status));
     const live = reqs.filter(x=>x.status!=='done').sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'))[0];
     const mineT = live || reqs.sort((a,b)=>(b.date||'').localeCompare(a.date||''))[0];
     const n = tutorsFor(cs).length, posts = newPostCount(cs);
@@ -1169,7 +1204,7 @@ function postRow(p){
   return `<div class="listrow ${p.urgent?'urgent':''}" style="${p.urgent?'padding-left:8px':''}" onclick="openView({type:'course',course:'${esc(p.course)}',sec:'community'})">
     <span class="t" style="font-weight:700">${p.urgent?'🆘 ':''}“${esc(p.body.length>70?p.body.slice(0,70)+'…':p.body)}”</span><span class="r">${esc(p.course)}</span></div>`;
 }
-const STATUS_WORD = { pending:'Waiting for tutor', offered:'Tutor offered to help', accepted:'Accepted ✓', declined:'Declined', done:'Done', cancelled:'Cancelled' };
+const STATUS_WORD = { pending:'Waiting for tutor', offered:'Tutor offered to help', accepted:'Accepted ✓', clocked:'Confirm your session', declined:'Declined', done:'Done', cancelled:'Cancelled' };
 
 // ---- the student view: next session, requests, classes, community, one big button ----
 // "Help needed now": one line, one class, and tutors of that class see it first.
@@ -1500,10 +1535,10 @@ function studentCardHtml(g, compact){
 function renderStudentSessions(c){
   const id=S.overlay.id, today=ymd(new Date()), admin=isAdmin();
   const src = admin ? (S.allRequests||[]) : S.incoming;
-  const rows = src.filter(r=>r.student_id===id && (admin || ['accepted','offered','done'].includes(r.status)))
+  const rows = src.filter(r=>r.student_id===id && (admin || ['accepted','offered','clocked','done'].includes(r.status)))
     .sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999')||(a.time||'').localeCompare(b.time||''));
   const alias = (rows[0]||src.find(r=>r.student_id===id)||{}).student_alias || 'Student';
-  const up = rows.filter(r=>['accepted','offered','pending'].includes(r.status)), done = rows.filter(r=>r.status==='done').reverse(), other = rows.filter(r=>['declined','cancelled'].includes(r.status)).reverse();
+  const up = rows.filter(r=>['accepted','offered','pending','clocked'].includes(r.status)), done = rows.filter(r=>r.status==='done').reverse(), other = rows.filter(r=>['declined','cancelled'].includes(r.status)).reverse();
   // Delete mode: the cancel buttons only show after tapping Delete at the top.
   const cancelKind = r => r.status==='accepted' ? 'session' : r.status==='offered' ? 'offer' : null;
   const canCancel = up.some(cancelKind);
@@ -1519,6 +1554,7 @@ function renderStudentSessions(c){
         <div class="tiny">${r.date?esc(fmtDate(r.date)):'Day TBD'} · ${esc(r.time||'TBD')}${r.location?' · 📍 '+esc(r.location):''}${payTag(r)}${admin?' · with '+esc(r.tutor_alias||'Tutor'):''}
           ${!admin && !del && ['accepted','offered','pending'].includes(r.status) ? `<button class="mini" style="margin-left:4px" onclick="openView({type:'retime', id:'${r.id}'})">🕒 Another time</button>` : ''}</div></div>
       ${r.status==='done' ? '<span class="pill" style="background:#eef0f6;color:#5b6077">Done</span>'
+        : r.status==='clocked' ? `<span class="pill" style="background:#fff3e0;color:#b26a00">Waiting to be confirmed · ${sessMin(r)} min</span>${admin ? `<button class="btn sm green" onclick="confirmMinutes('${r.id}')">Confirm</button>` : `<button class="btn sm gray" onclick="undoClockOut('${r.id}')">Undo</button>`}`
         : r.status==='declined' || r.status==='cancelled' ? `<span class="pill" style="background:#fdecef;color:#c23b5e">${r.status==='declined'?'Declined':'Cancelled'}</span>`
         : admin ? `<span class="pill">${r.status==='pending'?'Asked':r.status==='offered'?'Offered':'Confirmed'}</span><button class="btn sm gray" onclick="adminRemoveSession('${r.id}')">Remove</button>`
         : del ? removeBtn(r)
@@ -3000,7 +3036,7 @@ function renderChat(c){
     <div class="acts">
       ${r.status==='pending' && o.iAmTutor ? `<button onclick="respondRequest('${r.id}',true)">✅ Accept</button>` : r.status==='offered' && !o.iAmTutor ? `<button onclick="respondOffer('${r.id}',true)">✅ Accept</button>` : ''}
       <button onclick="openView({type:'retime', id:'${r.id}'})">🕒 Suggest another time</button>
-      ${r.status!=='done' && r.status!=='cancelled' ? `<button onclick="S.overlay.place=!S.overlay.place;render()">📍 Change place</button>` : ''}
+      ${r.status!=='done' && r.status!=='clocked' && r.status!=='cancelled' ? `<button onclick="S.overlay.place=!S.overlay.place;render()">📍 Change place</button>` : ''}
       <button onclick="S.overlay.planEdit=!S.overlay.planEdit;render()">📝 ${r.plan ? 'Edit the plan' : 'Add a plan'}</button>
     </div>
     ${S.overlay.place ? placePickHtml(r) : ''}
@@ -3016,7 +3052,7 @@ function renderChat(c){
 // line in the chat so the other person sees them.
 function sessionPlanHtml(r){
   const o=otherSide(r);
-  const status = { pending:'⏳ Waiting on '+(o.iAmTutor?'you':o.alias), offered:'⏳ Waiting on '+(o.iAmTutor?o.alias:'you'), accepted:'✅ Confirmed', done:'Done', declined:'Declined', cancelled:'Cancelled' }[r.status]||r.status;
+  const status = { pending:'⏳ Waiting on '+(o.iAmTutor?'you':o.alias), offered:'⏳ Waiting on '+(o.iAmTutor?o.alias:'you'), accepted:'✅ Confirmed', clocked:'⏳ Waiting for the student to confirm', done:'Done', declined:'Declined', cancelled:'Cancelled' }[r.status]||r.status;
   return `<div class="card" style="margin-bottom:10px">
     <div class="row" style="align-items:flex-start"><div style="flex:1;min-width:0">
       <div style="font-weight:800">${esc(r.topic||'Tutoring session')}</div>
@@ -3155,15 +3191,15 @@ function renderTutoring(c){
   // from the other side still shows, so no session is ever hidden.
   const two=bothSides(), T=S.mode==='tutor';
   const incoming = T || !two ? S.incoming : [], requests = !T || !two ? S.myRequests : [];
-  const waiting = !two ? 0 : T ? S.myRequests.filter(r=>r.status==='offered').length : S.incoming.filter(r=>r.status==='pending').length + openForMe().length;
+  const waiting = !two ? 0 : T ? S.myRequests.filter(r=>r.status==='offered' || r.status==='clocked').length : S.incoming.filter(r=>r.status==='pending').length + openForMe().length;
   const ratedIds=new Set((S.ratings||[]).map(r=>r.request_id));
   const rateBtn = r => ON.ratings && r.status==='done' && r.student_id===A.user.id && !ratedIds.has(r.id) ? `<button class="btn ghost sm" style="margin-left:auto" onclick="openView({type:'rate', id:'${r.id}'})">⭐ Rate</button>` : '';
   const inc = incoming.filter(r=>r.status==='pending');
   const offers = requests.filter(r=>r.status==='offered');
   const mine = requests.filter(r=>r.status!=='cancelled' && r.status!=='offered');
   const tutoring = incoming.length ? sessionsList().filter(s=>s.role==='tutor') : [];
-  const label = { pending:'Pending', offered:'Offered', accepted:'Confirmed', declined:'Declined', done:'Done' };
-  const style = { accepted:'background:#e4f6ec;color:#2e9b6a', done:'background:#eef0f6;color:#5b6077', declined:'background:#fdecef;color:#c23b5e' };
+  const label = { pending:'Pending', offered:'Offered', accepted:'Confirmed', declined:'Declined', clocked:'Waiting on you', done:'Done' };
+  const style = { accepted:'background:#e4f6ec;color:#2e9b6a', clocked:'background:#fff3e0;color:#b26a00', done:'background:#eef0f6;color:#5b6077', declined:'background:#fdecef;color:#c23b5e' };
   c.innerHTML=`
     <h2 class="title">Tutoring</h2>
     <div class="lead">Your requests and sessions.</div>
@@ -3215,6 +3251,10 @@ function renderTutoring(c){
 
     ${tutoring.length ? `<div class="sectlabel">Students you're tutoring · tap one to see their sessions</div>${sessionsByStudent(incoming.filter(r=>r.status==='accepted')).map(g=>studentCardHtml(g)).join('')}` : ''}
 
+    ${incoming.some(r=>r.status==='clocked') ? `<div class="sectlabel">Waiting for the student to confirm</div>
+      ${incoming.filter(r=>r.status==='clocked').map(r=>`<div class="card row"><div class="avatar" style="background:${courseColor(r.course)}">${courseEmoji(r.course)}</div>
+        <div style="min-width:0;flex:1"><div style="font-weight:800">${esc(r.course)} <span class="tiny">· with ${esc(r.student_alias)}</span></div><div class="tiny">${esc(fmtDate(r.date))} ${esc(r.time||'')} · ${sessMin(r)} min · counts once they confirm</div></div>
+        <button class="btn sm gray" onclick="undoClockOut('${r.id}')">Undo</button></div>`).join('')}` : ''}
     ${incoming.filter(r=>r.status==='done').length ? `<div class="sectlabel">Completed sessions · ${hoursLink(`<u>${hoursLabel(S.hours)} service hours</u>`)}</div>
       ${incoming.filter(r=>r.status==='done').sort((a,b)=>(b.done_at||'').localeCompare(a.done_at||'')).map(r=>`<div class="card row">
         <div class="avatar" style="background:${courseColor(r.course)}">${courseEmoji(r.course)}</div>
@@ -3230,7 +3270,7 @@ function renderTutoring(c){
         <div style="min-width:0"><div style="font-weight:800">${esc(r.course)}</div>
           <div class="tiny">${esc(r.topic)} · with ${esc(r.tutor_alias)} · ${esc(fmtDate(r.date))} ${esc(r.time||'')}${r.location?' · 📍 '+esc(r.location):''}</div></div>
         <span class="pill" style="margin-left:auto;${style[r.status]||''}">${label[r.status]||r.status}</span>
-        ${r.status==='pending' ? cancelBtn(r.id,'request').replace('margin-left:auto;','') : r.status==='accepted' ? cancelBtn(r.id,'session').replace('margin-left:auto;','') : rateBtn(r).replace('margin-left:auto','margin-left:6px')}
+        ${r.status==='pending' ? cancelBtn(r.id,'request').replace('margin-left:auto;','') : r.status==='accepted' ? cancelBtn(r.id,'session').replace('margin-left:auto;','') : r.status==='clocked' ? `<button class="btn sm green" style="margin-left:6px" onclick="showClockOut('${r.id}')">Confirm ${sessMin(r)} min</button>` : rateBtn(r).replace('margin-left:auto','margin-left:6px')}
       </div>${r.status==='pending' || r.status==='accepted' ? actsHtml(r) : ''}</div>`).join('') : `<div class="card tiny" style="text-align:center">You haven't requested tutoring yet. Open a class to find a tutor.</div>`}
   `;
 }
@@ -3510,46 +3550,77 @@ function completeSession(id, early){
   if(early){
     const mins=Math.max(1, Math.min(sessMin(r), Math.round((Date.now()-st.getTime())/60000)));
     if(!confirm('End this session early? '+mins+' minute'+(mins===1?'':'s')+' will count, not '+sessMin(r)+'.')) return;
-    patchRequest(id, { status:'done', done_at:new Date().toISOString(), minutes:mins }, 'Ended early · logged '+mins+' minute'+(mins===1?'':'s'));
+    patchRequest(id, { status:'clocked', minutes:mins }, 'Ended early · '+(r.student_alias||'the student')+' confirms '+mins+' minute'+(mins===1?'':'s'));
     return;
   }
-  patchRequest(id, { status:'done', done_at:new Date().toISOString() }, 'Logged '+sessMin(r)+' minutes of service 🎉');
+  showClockOut(id);
 }
 
 // ---- Clocking out ----
 // When a confirmed session's time is up, the tutor gets a card asking them to
-// log it. It stays until they clock out or tap Later; the bell keeps every
-// session still waiting. Only the tutor logs a session (the database checks).
+// clock out with the minutes. The student then gets one asking if that is
+// right: yes makes the session done and its hours count; "Not right" sends it
+// back to the tutor with the minutes the student says it was. The database
+// enforces who does which. A card stays until answered or put off with Later;
+// the bell keeps everything still waiting.
 const OUT_LS='sc-clockout-later';
 const toClockOut = () => (S.incoming||[]).filter(r=>r.status==='accepted' && canComplete(r)).sort((a,b)=>sessionEnd(b)-sessionEnd(a));
+const toConfirm = () => (S.myRequests||[]).filter(r=>r.status==='clocked').sort((a,b)=>(b.done_at||'').localeCompare(a.done_at||''));
+const saidNo = r => r.status==='accepted' && r.student_minutes!=null;
+const saidWhat = r => (r.student_alias||'The student')+(r.student_minutes ? ' says it was '+r.student_minutes+' minutes' : ' says it didn\'t happen');
+const cardKey = r => r.id+':'+r.status+':'+(r.student_minutes==null ? '' : r.student_minutes)+(r.status==='clocked' ? r.done_at : '');
 const laterHere=[];   // also kept here, for browsers that block saved data
 function clockOutLater(){ let a=[]; try { a=JSON.parse(localStorage.getItem(OUT_LS)||'[]'); } catch {} return [...laterHere, ...a]; }
 let clockOutId=null;
+const minutesBox = (id, val, max, min) => `<input id="${id}" type="number" inputmode="numeric" min="${min}" max="${max}" value="${val}" aria-label="Minutes" style="margin-left:auto;width:80px;padding:8px 10px;border:1.5px solid #e5e2f0;border-radius:10px;font:inherit;font-size:14px;background:#fff;text-align:right">`;
 function clockOutCard(){
   const box=$('clockout'); if(!box) return;
-  const later=clockOutLater(), all=A.profile && !S.setup ? toClockOut() : [];
-  // On its own the card only comes up for sessions that ended in the last day.
-  const r=all.find(x=>x.id===clockOutId) || all.find(x=>!later.includes(x.id) && Date.now()-sessionEnd(x)<86400000);
+  const on=A.profile && !S.setup, later=clockOutLater(), all=on ? [...toConfirm(), ...toClockOut()] : [];
+  // A clock out card only comes up by itself for a session that ended in the
+  // last day, or one the student sent back.
+  const r=all.find(x=>x.id===clockOutId) || all.find(x=>!later.includes(cardKey(x)) && (x.status==='clocked' || saidNo(x) || Date.now()-sessionEnd(x)<86400000));
   if(!r){ clockOutId=null; box.dataset.id=''; box.innerHTML=''; return; }
-  if(box.dataset.id===r.id) return;   // keep the minutes they picked
-  clockOutId=r.id; box.dataset.id=r.id;
-  const max=sessMin(r);
-  box.innerHTML=`<div role="alertdialog" aria-label="Clock out" style="background:#fff;border-radius:18px;box-shadow:0 12px 40px rgba(40,40,80,.28);border:1px solid var(--line);padding:16px">
-    <div style="font-weight:800;font-size:16px">⏱️ Session over. Clock out?</div>
-    <div class="tiny" style="margin:4px 0 12px;font-size:13px">${esc(r.course)} with ${esc(r.student_alias||'your student')} · ended ${esc(fmtDate(r.date))} at ${clock(sessionEnd(r))}</div>
-    <div class="row" style="gap:8px;margin-bottom:12px"><span style="font-weight:800;font-size:13.5px">Time tutored</span>
-      <input id="co_min" type="number" inputmode="numeric" min="1" max="${max}" value="${max}" aria-label="Minutes tutored" style="margin-left:auto;width:80px;padding:8px 10px;border:1.5px solid #e5e2f0;border-radius:10px;font:inherit;font-size:14px;background:#fff;text-align:right"><span class="tiny" style="font-size:13px">of ${max} min</span></div>
-    <div class="row" style="gap:8px"><button class="btn sm gray" style="flex:1" onclick="laterClockOut()">Later</button><button class="btn sm green" style="flex:2" onclick="clockOut()">Clock out</button></div></div>`;
+  if(box.dataset.id===cardKey(r)) return;   // keep what they typed
+  clockOutId=r.id; box.dataset.id=cardKey(r);
+  const shell=(label, title, sub, rest)=>`<div role="alertdialog" aria-label="${label}" style="background:#fff;border-radius:18px;box-shadow:0 12px 40px rgba(40,40,80,.28);border:1px solid var(--line);padding:16px">
+    <div style="font-weight:800;font-size:16px">${title}</div><div class="tiny" style="margin:4px 0 12px;font-size:13px">${sub}</div>${rest}</div>`;
+  const laterBtn='<button class="btn sm gray" style="flex:1" onclick="laterClockOut()">Later</button>';
+  if(r.status==='clocked'){
+    const max=Number(r.planned_minutes)||sessMin(r);
+    box.innerHTML=shell('Confirm session', '✅ Did you meet for '+sessMin(r)+' minutes?', esc(r.course)+' with '+esc(r.tutor_alias||'your tutor')+' · '+esc(fmtDate(r.date))+' · '+esc(r.time||''),
+      `<div id="cf_yes" class="row" style="gap:8px">${laterBtn}<button class="btn sm ghost" style="flex:1" onclick="$('cf_yes').style.display='none';$('cf_no').style.display='block'">Not right</button><button class="btn sm green" style="flex:1" onclick="confirmMinutes()">Yes</button></div>
+      <div id="cf_no" style="display:none"><div class="row" style="gap:8px;margin-bottom:6px"><span style="font-weight:800;font-size:13.5px">How long was it?</span>${minutesBox('cf_min', '', max, 0)}<span class="tiny" style="font-size:13px">min</span></div>
+        <div class="tiny" style="margin-bottom:12px">Type 0 if it didn't happen. It goes back to ${esc(r.tutor_alias||'your tutor')} to fix.</div>
+        <div class="row" style="gap:8px"><button class="btn sm gray" style="flex:1" onclick="$('cf_no').style.display='none';$('cf_yes').style.display='flex'">Back</button><button class="btn sm" style="flex:2" onclick="disputeMinutes()">Send back</button></div></div>`);
+    return;
+  }
+  const max=sessMin(r), no=saidNo(r);
+  box.innerHTML=shell('Clock out', no ? '↩️ Check your clock out' : '⏱️ Session over. Clock out?', (no ? '<b>'+esc(saidWhat(r))+'.</b> ' : '')+esc(r.course)+' with '+esc(r.student_alias||'your student')+' · ended '+esc(fmtDate(r.date))+' at '+clock(sessionEnd(r)),
+    `<div class="row" style="gap:8px;margin-bottom:6px"><span style="font-weight:800;font-size:13.5px">Time tutored</span>${minutesBox('co_min', no && r.student_minutes ? r.student_minutes : max, max, 1)}<span class="tiny" style="font-size:13px">of ${max} min</span></div>
+    <div class="tiny" style="margin-bottom:12px">${no && !r.student_minutes ? 'If it didn\'t happen, cancel it in Tutoring.' : esc(r.student_alias||'Your student')+' confirms it, then your hours count.'}</div>
+    <div class="row" style="gap:8px">${laterBtn}<button class="btn sm green" style="flex:2" onclick="clockOut()">Clock out</button></div>`);
 }
 function showClockOut(id){ clockOutId=id; $('clockout').dataset.id=''; clockOutCard(); renderHead(); }
-function hideClockOut(){ laterHere.push(clockOutId); try { localStorage.setItem(OUT_LS, JSON.stringify([...new Set([...clockOutLater(), clockOutId])].slice(-60))); } catch {} clockOutId=null; $('clockout').dataset.id=''; }
-function laterClockOut(){ hideClockOut(); clockOutCard(); toast('It stays under the bell until you clock out.'); }
+function hideClockOut(){ const r=findReq(clockOutId); if(r){ laterHere.push(cardKey(r)); try { localStorage.setItem(OUT_LS, JSON.stringify([...new Set(clockOutLater())].slice(-60))); } catch {} } clockOutId=null; $('clockout').dataset.id=''; }
+function laterClockOut(){ hideClockOut(); clockOutCard(); toast('It stays under the bell until you answer.'); }
+// The card goes away only once the server has it, so a failed save can be retried.
 function clockOut(){
   const r=findReq(clockOutId); if(!r || !canComplete(r)) return;
   const mins=Number($('co_min').value);
   if(!Number.isInteger(mins) || mins<1 || mins>sessMin(r)){ toast('Type the minutes, from 1 to '+sessMin(r)+'.'); return; }
-  hideClockOut(); $('clockout').innerHTML='';
-  patchRequest(r.id, { status:'done', done_at:new Date().toISOString(), ...(mins!==sessMin(r) ? { minutes:mins } : {}) }, 'Clocked out · logged '+mins+' minutes 🎉');
+  patchRequest(r.id, { status:'clocked', minutes:mins }, 'Clocked out · waiting for '+(r.student_alias||'the student')+' to confirm');
+}
+function undoClockOut(id){ patchRequest(id, { status:'accepted' }, 'Clock out undone'); }
+function confirmMinutes(id){
+  const r=findReq(id||clockOutId); if(!r || r.status!=='clocked') return;
+  patchRequest(r.id, { status:'done' }, 'Confirmed '+sessMin(r)+' minutes 🎉');
+}
+function disputeMinutes(){
+  const r=findReq(clockOutId); if(!r || r.status!=='clocked') return;
+  const v=$('cf_min').value, mins=Number(v), max=Number(r.planned_minutes)||sessMin(r);
+  if(v==='' || !Number.isInteger(mins) || mins<0 || mins>max){ toast('Type the minutes, from 0 to '+max+'.'); return; }
+  if(mins===sessMin(r)){ toast('That is what your tutor put. Tap Back, then Yes.'); return; }
+  patchRequest(r.id, { status:'accepted', student_minutes:mins }, 'Sent back to '+(r.tutor_alias||'your tutor'));
 }
 
 /* -------- COMMUNITY -------- */
@@ -3702,6 +3773,7 @@ function renderProfile(c){
       <div class="sectlabel">Community service</div>
       <div class="statgrid"><div class="stat" style="cursor:pointer" onclick="openView({type:'hours'})" title="See every session"><div class="n" style="color:var(--green)">${hoursLabel(S.hours)}</div><div class="l">hours ›</div></div></div>
     ` : ''}
+    ${historyCardHtml()}
     ${answersHtml()}
 
     <div class="sectlabel">Account</div>
@@ -4182,8 +4254,8 @@ async function renderAdminRequests(c){
   c.dataset.page = 'All requests'; const keepY = window.scrollY;
   const f = S.adminReqFilter || 'all';
   const shown = rows.filter(r => f==='all' || r.status===f);
-  const label = { pending:'Pending', accepted:'Confirmed', declined:'Declined', done:'Done', cancelled:'Cancelled' };
-  const style = { accepted:'background:#e4f6ec;color:#2e9b6a', done:'background:#eef0f6;color:#5b6077', declined:'background:#fdecef;color:#c23b5e', cancelled:'background:#fdecef;color:#c23b5e' };
+  const label = { pending:'Pending', accepted:'Confirmed', declined:'Declined', clocked:'Waiting to be confirmed', done:'Done', cancelled:'Cancelled' };
+  const style = { accepted:'background:#e4f6ec;color:#2e9b6a', clocked:'background:#fff3e0;color:#b26a00', done:'background:#eef0f6;color:#5b6077', declined:'background:#fdecef;color:#c23b5e', cancelled:'background:#fdecef;color:#c23b5e' };
   const counts = {}; rows.forEach(r=>{ counts[r.status]=(counts[r.status]||0)+1; });
   c.innerHTML = `
     <button class="back" onclick="go(isAdmin()?'home':'admin')">‹ ${isAdmin() ? 'Home' : A.profile.role==='board' ? 'Board' : 'Administration'}</button>
@@ -4191,7 +4263,7 @@ async function renderAdminRequests(c){
     <div class="lead">${rows.length} request${rows.length===1?'':'s'} · ${counts.done||0} completed · ${hoursLabel(hoursOf(rows.filter(r=>r.status==='done')))} service hours logged</div>
     <div class="row" style="margin-bottom:8px"><div class="tiny">${f==='all' ? 'Showing everything' : 'Showing '+label[f].toLowerCase()} · one card per student, tap to see their requests</div>${filterBtn('reqFilters', f==='all'?0:1)}</div>
     ${S.reqFilters ? `<div class="card" style="margin:0 0 10px;padding:10px 12px"><div class="tiny" style="margin-bottom:6px">Status</div>
-    <div class="chips">${['all','pending','accepted','done','declined','cancelled'].map(k=>`<button class="chip ${f===k?'dept':''}" style="${f===k?'background:var(--blue)':''}" onclick="S.adminReqFilter='${k}';render()">${k==='all'?'All':label[k]}${k!=='all'&&counts[k]?' · '+counts[k]:''}</button>`).join('')}</div>
+    <div class="chips">${['all','pending','accepted','clocked','done','declined','cancelled'].map(k=>`<button class="chip ${f===k?'dept':''}" style="${f===k?'background:var(--blue)':''}" onclick="S.adminReqFilter='${k}';render()">${k==='all'?'All':label[k]}${k!=='all'&&counts[k]?' · '+counts[k]:''}</button>`).join('')}</div>
     </div>` : ''}
     ${shown.length ? sessionsByStudent(shown).map(g=>adminStudentCard(g, g=>{ const c={}; g.list.forEach(r=>{ c[r.status]=(c[r.status]||0)+1; }); return Object.entries(c).map(([k,n])=>n+' '+(label[k]||k).toLowerCase()).join(' · '); })).join('') : '<div class="card tiny" style="text-align:center">No requests here.</div>'}`;
   window.scrollTo(0, keepY);
@@ -4483,6 +4555,7 @@ function renderOverlay(c){
   if(o.type==='member') return renderMemberDetail(c);
   if(o.type==='studentSessions') return renderStudentSessions(c);
   if(o.type==='hours') return renderHoursLog(c);
+  if(o.type==='history') return renderHistory(c);
   S.overlay=null; return renderBody(c);   // an unknown overlay falls back to the page
 }
 
@@ -5054,6 +5127,10 @@ function checkReminders(){
   toClockOut().filter(r=>Date.now()-sessionEnd(r)<600000 && !seen['out:'+r.id]).forEach(r=>{
     seen['out:'+r.id]=Date.now();
     if('Notification' in window && Notification.permission==='granted'){ try { new Notification('SilverCircle · session over', { body:'Clock out of '+r.course+' to log your time.', icon:'img/logo-icon.png', tag:'sc-out-'+r.id }); } catch {} }
+  });
+  toConfirm().filter(r=>!seen[cardKey(r)] && Date.now()-new Date(r.done_at)<86400000).forEach(r=>{
+    seen[cardKey(r)]=Date.now();
+    if('Notification' in window && Notification.permission==='granted'){ try { new Notification('SilverCircle · confirm your session', { body:'Your tutor clocked out of '+r.course+'. Is the time right?', icon:'img/logo-icon.png', tag:'sc-conf-'+r.id }); } catch {} }
   });
   const cut=Date.now()-86400000; Object.keys(seen).forEach(k=>{ if(seen[k]<cut) delete seen[k]; });
   try { localStorage.setItem(REMINDED_LS, JSON.stringify(seen)); } catch {}
