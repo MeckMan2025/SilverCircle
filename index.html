@@ -2541,11 +2541,12 @@ async function submitRequest(tid){
 // school day tutoring only happens when both people have study hall.
 // Periods from the school's published schedule (student handbook, 2018-19),
 // where 5th runs 11:30–1:05 with lunch inside it. How each lunch divides that
-// block is an estimate: four 20 minute lunches with 5 minutes to get to class.
+// block is an estimate: lunches are 25 minutes (B and C overlap by 5 so four
+// fit), with 5 minutes to get to or from class.
 const DEFAULT_BELL = {
   periods: [[1,490,535],[2,540,585],[3,590,635],[4,640,685],[5,690,785],[6,790,835],[7,840,885]],
-  lunches: [['A lunch',690,710],['B lunch',715,735],['C lunch',740,760],['D lunch',765,785]],
-  fifth: { 'A lunch':[[715,785]], 'B lunch':[[690,710],[740,785]], 'C lunch':[[690,735],[765,785]], 'D lunch':[[690,760]] },
+  lunches: [['A lunch',690,715],['B lunch',715,740],['C lunch',735,760],['D lunch',760,785]],
+  fifth: { 'A lunch':[[720,785]], 'B lunch':[[690,710],[745,785]], 'C lunch':[[690,730],[765,785]], 'D lunch':[[690,755]] },
 };
 // When a period really meets for someone with this lunch. Only 5th moves.
 function periodParts(n, lunch){
