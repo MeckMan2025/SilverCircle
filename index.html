@@ -442,6 +442,7 @@ const DEPTS = [
   { name:'Health Sciences', emoji:'🩺', color:'#5fb9a7', courses:['Principles of Biomedical Science','Sports Med & Emerg Tx','Sports Med II','HSC:113 Med Term'] },
   { name:'Art', emoji:'🎨', color:'#e8699c', courses:['Commercial Art','Drawing I','Drawing II','Painting','Ceramics I','Ceramics II','Sculpture','Photography I','Photography II','AP 2D Studio Art','AP 3D Studio Art'] },
   { name:'Music', emoji:'🎵', color:'#9b7ad6', courses:['Freshman Band','Band','9/10 Orchestra','11/12 Orchestra','PV Singers','Intro to Music Theory','AP Music Theory'] },
+  { name:'Wellness', emoji:'🏃', color:'#4fb3a0', courses:['Health','Health II','Physical Education','Basic Weight Training & Conditioning','Intermediate Weight Training & Conditioning','Advanced Weight Training & Conditioning','Lifeguarding'] },
 ];
 // Older rows were written with the app's first names for a few classes.
 // They read as the sheet's name everywhere; sql/course_renames.sql fixes
@@ -2349,7 +2350,7 @@ function slotMin(label){
   const t=(label||'').replace(/[\u202f\u00a0]/g,' ').trim();
   const m=/^(\d+):(\d\d)(?: (AM|PM))?(?:\s*[–-]\s*(\d+):(\d\d) (AM|PM))?$/.exec(t); if(!m) return null;
   let h=+m[1]%12;
-  const ap = m[3] || (m[6]==='AM' ? 'AM' : (+m[1]>=7 && +m[1]<=11 && +m[1] > +m[4]) ? 'AM' : m[6]);
+  const ap = m[3] || (m[6]==='AM' ? 'AM' : (+m[1]>=7 && +m[1]<=11 && +m[1] > +m[4]%12) ? 'AM' : m[6]);
   if(ap==='PM') h+=12;
   return h*60 + +m[2];
 }
@@ -2361,7 +2362,7 @@ function minLabel(min){ if(min>=1440) return '12:00 AM'; const h=Math.floor(min/
 // times and places (or none) and the tutor picks when they accept.
 const SLOT_GROUPS = ['Before school','Study hall','8th period','After school'];
 const IN_SCHOOL_GROUPS = ['Before school','Study hall','8th period'];
-const slotLabel = (a,b) => minLabel(a).replace(/ (AM|PM)$/,'')+'–'+minLabel(b);
+const slotLabel = (a,b) => ((a<720)===(b<720) || b===720 ? minLabel(a).replace(/ (AM|PM)$/,'') : minLabel(a))+'–'+minLabel(b);
 const mkSlot = (group,a,b,period) => ({ group, label:slotLabel(a,b), start:a, end:b, school:IN_SCHOOL_GROUPS.includes(group), period });
 const DEFAULT_SESSIONS = {
   slots: [['Before school',450,480],['8th period',885,930], ...[[930,990],[960,1020],[990,1050],[1020,1080],[1050,1110],[1080,1140],[1110,1170],[1140,1200]].map(([a,b])=>['After school',a,b])],
@@ -2373,7 +2374,8 @@ let SESSION_SLOTS = [], SCHOOL_PLACES = [], OFF_CAMPUS_PLACES = [];
 function applySessionSettings(v){
   const c = v && Array.isArray(v.slots) && v.slots.length ? v : DEFAULT_SESSIONS;
   SESSION_SLOTS = c.slots.filter(([g])=>g!=='Study hall').map(([g,a,b])=>mkSlot(g,+a,+b))
-    .concat(bell().periods.map(([n,a,b])=>mkSlot('Study hall',+a,+b,+n))).sort((x,y)=>SLOT_GROUPS.indexOf(x.group)-SLOT_GROUPS.indexOf(y.group) || x.start-y.start);
+    .concat(bell().periods.flatMap(([n])=>{ const seen=new Set(), L=+n===5 && bell().fifth ? Object.keys(bell().fifth) : [''];
+      return L.flatMap(l=>periodParts(n,l)).map(([a,b])=>[a,Math.min(b,a+45)]).filter(([a,b])=>!seen.has(a+'-'+b) && seen.add(a+'-'+b)).map(([a,b])=>mkSlot('Study hall',+a,+b,+n)); })).sort((x,y)=>SLOT_GROUPS.indexOf(x.group)-SLOT_GROUPS.indexOf(y.group) || x.start-y.start);
   SCHOOL_PLACES = (c.schoolPlaces||DEFAULT_SESSIONS.schoolPlaces).slice(); if(!SCHOOL_PLACES.includes('Other')) SCHOOL_PLACES.push('Other');
   OFF_CAMPUS_PLACES = (c.offCampusPlaces||DEFAULT_SESSIONS.offCampusPlaces).slice(); if(!OFF_CAMPUS_PLACES.includes('Other')) OFF_CAMPUS_PLACES.push('Other');
 }
@@ -2438,7 +2440,10 @@ function blocksOn(userId, dateKey){
   return (S.availability||[]).filter(b => b.user_id===userId && !isClassBlock(b) && (b.recurring ? b.weekday===wd : b.date===dateKey));
 }
 function classesOn(userId, dateKey){
-  const wd=parseYmd(dateKey).getDay();
+  const wd=parseYmd(dateKey).getDay(), plan=planOf(userId);
+  // Worked out from the picks when we have them, so a change to the bell times
+  // reaches schedules saved before it.
+  if(plan && plan.periods) return wd===0 || wd===6 ? [] : classSpans(plan).map(x=>({ user_id:userId, start_min:x.start, end_min:x.end, note:CLASS_NOTE+(A.user && userId===A.user.id ? x.name : 'busy') }));
   return (S.availability||[]).filter(b => b.user_id===userId && isClassBlock(b) && !isPlanBlock(b) && b.recurring && b.weekday===wd);
 }
 // My class periods, one per period (they repeat Monday to Friday).
@@ -2464,7 +2469,7 @@ function freeAt(userId, dateKey, timeLabel){
   if(eighth && eighthBusy(userId)) return { free:false, inClass:true, why:'in class 8th period' };
   const cls=eighth ? null : classesOn(userId, dateKey).find(hit);
   if(cls) return { free:false, inClass:true, why:'in class then ('+cls.note.slice(CLASS_NOTE.length)+', '+minLabel(cls.start_min)+'–'+minLabel(cls.end_min)+')' };
-  const sd=eighth ? { inDay:false } : schoolDay(userId, dateKey, min);
+  const sd=eighth ? { inDay:false } : schoolDay(userId, dateKey, min, sl ? sl.end : min);
   if(sd.inDay && !sd.study) return { free:false, inClass:true, why: sd.period ? 'no study hall period '+sd.period : 'school day, no study hall then' };
   const busy=blocks.find(b=>b.kind==='unavailable' && hit(b));
   if(busy) return { free:false, why: busy.start_min===0&&busy.end_min===1440 ? 'unavailable that day' : 'unavailable '+minLabel(busy.start_min)+'–'+minLabel(busy.end_min) };
@@ -2534,14 +2539,24 @@ async function submitRequest(tid){
 // Study hall) for each period and say which lunch they have; the times come
 // from the school's bell schedule (sl_settings 'bell', or the default). During the
 // school day tutoring only happens when both people have study hall.
+// Periods from the school's published schedule (student handbook, 2018-19),
+// where 5th runs 11:30–1:05 with lunch inside it. How each lunch divides that
+// block is an estimate: a 30 minute lunch and 5 minutes to get to class.
 const DEFAULT_BELL = {
-  periods: [[1,480,530],[2,535,585],[3,590,640],[4,645,685],[5,730,780],[6,785,835],[7,840,890]],
-  lunches: [['A lunch',660,690],['B lunch',695,725],['C lunch',730,760]],
+  periods: [[1,490,535],[2,540,585],[3,590,635],[4,640,685],[5,690,785],[6,790,835],[7,840,885]],
+  lunches: [['A lunch',690,720],['B lunch',720,750],['C lunch',755,785]],
+  fifth: { 'A lunch':[[725,785]], 'B lunch':[[690,715],[755,785]], 'C lunch':[[690,750]] },
 };
+// When a period really meets for someone with this lunch. Only 5th moves.
+function periodParts(n, lunch){
+  const B=bell(), p=B.periods.find(x=>x[0]===+n); if(!p) return [];
+  return +n===5 && B.fifth && B.fifth[lunch] ? B.fifth[lunch] : [[p[1],p[2]]];
+}
+const partsLabel = parts => parts.map(([a,b])=>minLabel(a)+' – '+minLabel(b)).join(' and ');
 // Early bird: an optional class before 1st period, meeting every other day
-// (Day 1 or Day 2). The 7:55 end is an estimate
-// (the usual five minutes before the 8:00 bell).
-const EARLY = { start:435, end:475 };
+// (Day 1 or Day 2). The 8:05 end is an estimate
+// (the usual five minutes before the 8:10 bell).
+const EARLY = { start:435, end:485 };
 const STUDY = 'Study hall';
 // PE meets every other day after 9th grade: Day 1 or Day 2, with another
 // class (often study hall) in that period on the other day.
@@ -2563,11 +2578,11 @@ function myPlan(){ return A.user ? planOf(A.user.id) : null; }
 // During the school day (Monday to Friday, first bell to last) tutoring only
 // happens in a study hall. Anyone without one then, or with no schedule
 // entered, is busy.
-function schoolDay(userId, dateKey, min){
+function schoolDay(userId, dateKey, min, end){
   const wd=parseYmd(dateKey).getDay(), P=bell().periods;
   if(wd===0 || wd===6 || !P.length || min<P[0][1] || min>=P[P.length-1][2]) return { inDay:false };
-  const per=P.find(([n,a,b])=>min>=a && min<b);
   const plan=planOf(userId);
+  const per=P.find(([n])=>periodParts(n, plan && plan.lunch).some(([a,b])=>min>=a && min<b && end<=b));
   return { inDay:true, period: per && per[0], study: !!(per && plan && plan.periods && plan.periods[per[0]]===STUDY) };
 }
 // My study hall periods, so request forms only offer those.
@@ -2581,7 +2596,7 @@ const eighthSlot = () => SESSION_SLOTS.find(x=>x.group==='8th period') || { star
 // person has to accept. Setup asks for the answer, and so does the Account page
 // for schedules saved before the question existed.
 const eighthBusy = userId => eighthOf(userId)==='Class' || (!eighthOf(userId) && (S.availability||[]).some(b=>b.user_id===userId && isClassBlock(b) && !isPlanBlock(b) && b.start_min<eighthSlot().end && b.end_min>eighthSlot().start+10));
-const slotShown = x => x.group==='8th period' ? !!A.user && !eighthBusy(A.user.id) : x.group!=='Study hall' || myStudyPeriods().has(x.period);
+const slotShown = x => x.group==='8th period' ? !!A.user && !eighthBusy(A.user.id) : x.group!=='Study hall' || (myStudyPeriods().has(x.period) && periodParts(x.period, (myPlan()||{}).lunch).some(([a,b])=>x.start>=a && x.end<=b));
 // The draft is { periods:{ '1':'Algebra 2', '2':'Study hall', … }, lunch:'B lunch' }.
 // Someone with an older, typed schedule gets each period matched by time, and
 // the class kept when the name they typed is a real class.
@@ -2595,8 +2610,8 @@ function scheduleDraft(){
   });
   return out;
 }
-// The real classes in a schedule: no study halls, and PE counts once.
-const scheduleCourses = d => [...new Set(Object.values((d&&d.periods)||{}).concat((d&&d.early)||[]).map(v=>isPE(v)?PE_DAILY:v))].filter(x=>ALL_COURSES.includes(x));
+// The classes in a schedule that go in the sidebar: no study halls.
+const scheduleCourses = d => [...new Set(Object.values((d&&d.periods)||{}).concat((d&&d.early)||[]).map(v=>isPE(v)?PE_DAILY:v))].filter(x=>x!==PE_DAILY && ALL_COURSES.includes(x));   // PE is not added to the sidebar
 function classChoices(){
   if(S.setup) return { mine:[], rest:DEPTS.map(d=>({ d, cs:d.courses.filter(x=>x!==PE_DAILY) })).filter(x=>x.cs.length) };   // first time: every class
   const mine=(S.setup && S.setup.taking && S.setup.taking.length ? S.setup.taking : (S.myClasses||[])).filter(x=>ALL_COURSES.includes(x));
@@ -2615,6 +2630,9 @@ function scheduleEditorHtml(d){
       ${n!==undefined && full(n) ? rest.map(({d,cs})=>`<optgroup label="${d.emoji} ${esc(d.name)}">${cs.map(x=>`<option ${v===x?'selected':''}>${esc(x)}</option>`).join('')}</optgroup>`).join('')
         : `${v && ALL_COURSES.includes(v) && !mine.includes(v) ? `<option selected>${esc(v)}</option>` : ''}<option value="__more">＋ Another class…</option>`}`;
   return `<div class="card">
+    <div style="margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid var(--line)"><div style="font-weight:800;font-size:14px;margin-bottom:6px">Which lunch do you have?</div>
+      <div class="chips">${B.lunches.map(([name,a,b])=>`<button class="chip ${d.lunch===name?'dept':''}" style="${d.lunch===name?'background:var(--blue)':''}" onclick="S.schedDraft.lunch='${esc(name)}'; render()">${esc(name)} <span style="opacity:.75;font-weight:600">· ${minLabel(a)}–${minLabel(b)}</span></button>`).join('')}</div>
+      <div class="tiny" style="margin-top:6px">Your lunch sets when you have 5th period.</div></div>
     <div class="tiny" style="font-size:13px;margin-bottom:10px;line-height:1.5">Pick the class you have each period, or <b>Study hall</b>. During the school day, tutoring only happens in a study hall you and the other person both have.${mine.length ? ' The list shows the classes you take; pick <b>Another class…</b> if one is missing.' : ''}</div>
     <div class="periodrow"><span class="pn">Early bird</span><span class="pt">${minLabel(EARLY.start)} – ${minLabel(EARLY.end)}</span>
       <select aria-label="Early bird" onchange="S.schedDraft.early=this.value; if(!this.value) S.schedDraft.earlyDay=''; render()">
@@ -2626,7 +2644,7 @@ function scheduleEditorHtml(d){
       ${d.early ? `<div style="flex-basis:100%;display:flex;align-items:center;gap:6px;padding-left:78px"><span class="tiny" style="font-weight:800">Meets on:</span>
         <select aria-label="Early bird day" onchange="S.schedDraft.earlyDay=this.value; render()"><option value="" ${!d.earlyDay?'selected':''}>Day 1 or Day 2?</option>${['Day 1','Day 2'].map(x=>`<option ${d.earlyDay===x?'selected':''}>${x}</option>`).join('')}</select></div>` : ''}</div>
     ${B.periods.map(([n,a,b])=>{ const v=d.periods[n]||'', o=d.periods[n+'b']||STUDY; return `<div class="periodrow ${v===STUDY?'study':''}">
-      <span class="pn">Period ${n}</span><span class="pt">${minLabel(a)} – ${minLabel(b)}</span>
+      <span class="pn">Period ${n}</span><span class="pt">${n===5 && !d.lunch ? 'Pick your lunch' : partsLabel(periodParts(n, d.lunch))}</span>
       <select aria-label="Period ${n}" onchange="if(this.value==='__more'){ S.schedDraft.full=S.schedDraft.full||{}; S.schedDraft.full['${n}']=true; render(); return; } S.schedDraft.periods['${n}']=this.value; if(!isPE(this.value)) delete S.schedDraft.periods['${n}b']; render()">${opts(v, n)}</select>
       ${isPE(v) ? `<div style="flex-basis:100%;display:flex;align-items:center;gap:6px;padding-left:78px"><span class="tiny" style="font-weight:800">${v===PE1?'Day 2':'Day 1'}:</span>
         <select aria-label="Period ${n} on the other day" onchange="if(this.value==='__more'){ S.schedDraft.full=S.schedDraft.full||{}; S.schedDraft.full['${n}b']=true; render(); return; } S.schedDraft.periods['${n}b']=this.value; render()">${opts(o, n+'b').replace(/<option value="PE[^>]*>[^<]*<\/option>/g,'').replace(/<option value="Physical Education"[^>]*>[^<]*<\/option>/,'').replace('<option value="" selected>Pick a class…</option>','').replace('<option value="">Pick a class…</option>','')}</select></div>` : ''}
@@ -2641,29 +2659,25 @@ function scheduleEditorHtml(d){
       </select></div>`; })()}
     <div class="tiny" style="margin-top:6px">With <b>Resource</b> or <b>No class</b> 8th period, you can tutor or be tutored ${minLabel(eighthSlot().start).replace(/ PM$/,'')}–${minLabel(eighthSlot().end)} with someone who has one of those too.</div>
     ${peSplits() ? '<div class="tiny" style="margin-top:6px">Have PE every other day? Pick <b>PE · Day 1</b> or <b>PE · Day 2</b>, then what you have that period on the other day.</div>' : ''}
-    <div style="margin-top:14px"><div style="font-weight:800;font-size:14px;margin-bottom:6px">Which lunch do you have?</div>
-      <div class="chips">${B.lunches.map(([name,a,b])=>`<button class="chip ${d.lunch===name?'dept':''}" style="${d.lunch===name?'background:var(--blue)':''}" onclick="S.schedDraft.lunch='${esc(name)}'; render()">${esc(name)} <span style="opacity:.75;font-weight:600">· ${minLabel(a)}–${minLabel(b)}</span></button>`).join('')}</div></div>
   </div>`;
 }
 function scheduleProblem(d){
+  if(!d.lunch) return 'Pick which lunch you have.';
   const miss=bell().periods.find(([n])=>!d.periods[n]);
   if(miss) return 'Pick a class or Study hall for Period '+miss[0]+'.';
   if(d.early && !d.earlyDay) return 'Pick Day 1 or Day 2 for early bird.';
-  if(!d.lunch) return 'Pick which lunch you have.';
   if(!d.eighth) return 'Pick what you have 8th period: Resource, No class, or a class.';
   return '';
 }
-// Class periods minus the lunch window, so lunch stays bookable even when it
-// falls inside a period.
+// Class times for a schedule. 5th depends on the lunch.
 function classSpans(d){
-  const B=bell(), L=B.lunches.find(x=>x[0]===d.lunch), out=[];
-  B.periods.forEach(([n,a,b])=>{
+  const B=bell(), out=[];
+  B.periods.forEach(([n])=>{
     const c=d.periods[n]; if(!c || c===STUDY) return;
     // PE alternates days and the app doesn't know which date is Day 1, so a PE
     // period stays blocked on both days.
-    const parts = L && L[1]<b && L[2]>a ? [[a,L[1]],[L[2],b]] : [[a,b]];
     const nm = isPE(c) ? c+' / '+(c===PE1?'Day 2: ':'Day 1: ')+(d.periods[n+'b']||STUDY) : c;
-    parts.filter(([x,y])=>y>x).forEach(([x,y])=>out.push({ start:x, end:y, name:'Period '+n+' · '+nm }));
+    periodParts(n, d.lunch).forEach(([x,y])=>out.push({ start:x, end:y, name:'Period '+n+' · '+nm }));
   });
   if(d.early) out.push({ start:EARLY.start, end:EARLY.end, name:'Early bird · '+d.early+(d.earlyDay?' · '+d.earlyDay:'') });   // both days: the app doesn't know which date is Day 1
   if(d.eighth==='Class'){ const e=eighthSlot(); out.push({ start:e.start, end:e.end, name:'Period 8 · class' }); }
@@ -2682,7 +2696,7 @@ function scheduleSummaryHtml(){
   const plan=myPlan(), B=bell();
   if(plan && plan.periods) return (plan.early ? `<div class="row" style="margin-bottom:6px"><span class="tiny" style="width:66px;font-weight:800">Early bird</span><span style="font-weight:700;font-size:14px">${esc(plan.early)}${plan.earlyDay?' · '+esc(plan.earlyDay):''}</span><span class="tiny" style="margin-left:auto">${minLabel(EARLY.start)} – ${minLabel(EARLY.end)}</span></div>` : '')
     + B.periods.map(([n,a,b])=>{ const v=isPE(plan.periods[n]) ? plan.periods[n]+' · '+(plan.periods[n]===PE1?'Day 2: ':'Day 1: ')+(plan.periods[n+'b']||STUDY) : (plan.periods[n]||'—');
-      return `<div class="row" style="margin-bottom:6px"><span class="tiny" style="width:66px;font-weight:800">Period ${n}</span><span style="font-weight:700;font-size:14px;${v===STUDY?'color:#2e9b6a':''}">${esc(v)}</span><span class="tiny" style="margin-left:auto">${minLabel(a)} – ${minLabel(b)}</span></div>`; }).join('')
+      return `<div class="row" style="margin-bottom:6px"><span class="tiny" style="width:66px;font-weight:800">Period ${n}</span><span style="font-weight:700;font-size:14px;${v===STUDY?'color:#2e9b6a':''}">${esc(v)}</span><span class="tiny" style="margin-left:auto">${partsLabel(periodParts(n, plan.lunch))}</span></div>`; }).join('')
     + (()=>{ const e=eighthSlot(), v=plan.eighth; return `<div class="row" style="margin-bottom:6px"><span class="tiny" style="width:66px;font-weight:800">Period 8</span><span style="font-weight:700;font-size:14px;${EIGHTH_OPEN.includes(v)?'color:#2e9b6a':''}">${v ? esc(v==='Class'?'A class':v) : '<span class="tiny">Not picked yet — Edit to add it</span>'}</span><span class="tiny" style="margin-left:auto">${minLabel(e.start)} – ${minLabel(e.end)}</span></div>`; })()
     + (plan.lunch ? `<div class="row" style="margin-bottom:6px"><span class="tiny" style="width:66px;font-weight:800">Lunch</span><span style="font-weight:700;font-size:14px;color:#2e9b6a">${esc(plan.lunch)}</span></div>` : '');
   const p=mySchedule();
@@ -3607,7 +3621,8 @@ function renderSetup(c){
           <select aria-label="When you took ${esc(course)}" onchange="S.setup.taken['${esc(course)}'].year=this.value">${TAKEN_GRADES.map(y=>`<option ${st.taken[course].year===y?'selected':''}>${y}</option>`).join('')}</select>
           <button class="mini" aria-label="Remove ${esc(course)}" onclick="setupToggleTaken('${esc(course)}')">✕</button>
         </div>`).join('')}
-        <div style="${picked.length?'margin-top:10px':''}">${addClass('Add a class you took', x=>!!st.taken[x], 'setupToggleTaken')}</div></div>
+        <div class="search" style="margin:${picked.length?'12px':'0'} 0 10px"><span class="mag">🔍</span><input id="tk_q" aria-label="Search classes" placeholder="Search classes…" value="${esc(st.q||'')}" oninput="S.setup.q=this.value; $('tk_res').innerHTML=takenPickerHtml()"></div>
+        <div id="tk_res">${takenPickerHtml()}</div></div>
       ${only && S.me.isTutor && !st.tutorPick.length ? '<div class="tiny" style="margin:8px 2px 0">That was the last class you tutor, so you will come off the tutor list. Sessions already booked and your hours stay.</div>' : ''}
       ${st.only===4 ? nav(4, 'Next', 'S.setup.step=5;render()', !picked.length) : nav(2, picked.length ? 'Next · '+picked.length+' taken' : 'Skip', 'S.setup.step=4;render()', false)}`;
   } else if(step===4){
@@ -3669,6 +3684,24 @@ function setupScheduleNext(btn){
   S.setup.step=3; render();
 }
 function setupToggleExtra(course){ const a=S.setup.extra, i=a.indexOf(course); if(i<0) a.push(course); else a.splice(i,1); render(); }
+// Classes taken: search, or open one subject at a time. Core subjects stand on
+// their own; everything else sits under Electives, split by department.
+const CORE_DEPTS=['English','Math','Science','Social Studies','World Language','Wellness'];
+function takenPickerHtml(){
+  const st=S.setup, q=(st.q||'').trim().toLowerCase(), on=x=>!!st.taken[x];
+  const chips=(d,cs)=>`<div class="chips">${cs.map(x=>`<button class="chip ${on(x)?'dept':''}" style="${on(x)?'background:'+d.color:''}" onclick="setupToggleTaken('${esc(x)}')">${on(x)?'✓ ':''}${esc(x)}</button>`).join('')}</div>`;
+  if(q){
+    const hits=DEPTS.map(d=>({ d, cs:d.courses.filter(x=>x.toLowerCase().includes(q) || d.name.toLowerCase().includes(q)) })).filter(x=>x.cs.length);
+    return hits.length ? hits.map(({d,cs})=>`<div class="tiny" style="margin:8px 0 6px;font-weight:800">${d.emoji} ${esc(d.name)}</div>${chips(d,cs)}`).join('') : '<div class="tiny" style="text-align:center;padding:8px">No class matches.</div>';
+  }
+  const electives=DEPTS.filter(d=>!CORE_DEPTS.includes(d.name));
+  const groups=[...CORE_DEPTS.slice(0,5).map(n=>DEPTS.find(d=>d.name===n)), { name:'Electives', emoji:'🎨', color:'#e8699c', courses:electives.flatMap(d=>d.courses) }, DEPTS.find(d=>d.name==='Wellness')];
+  const line=(g,open,fn,sub)=>{ const n=g.courses.filter(on).length;
+    return `<button aria-expanded="${open}" onclick="${fn}" style="display:flex;width:100%;align-items:center;gap:10px;padding:${sub?'9px 6px':'12px 6px'};border:0;border-top:1px solid var(--line);background:none;font:inherit;font-weight:800;font-size:${sub?'13.5px':'15px'};color:inherit;cursor:pointer;text-align:left"><span>${g.emoji}</span><span style="flex:1">${esc(g.name)}</span>${n ? `<span class="tiny" style="color:${g.color};font-weight:800">${n} picked</span>` : ''}<span style="color:var(--muted);font-size:12px">${open?'▼':'▶'}</span></button>`; };
+  return groups.map(g=>{ const open=st.grp===g.name;
+    return line(g, open, `S.setup.grp=${open?'null':`'${g.name}'`};S.setup.sub=null;render()`) + (!open ? '' : g.name!=='Electives' ? `<div style="padding:2px 0 14px">${chips(g,g.courses)}</div>`
+      : `<div style="padding:0 0 10px 18px">${electives.map(d=>{ const o=st.sub===d.name; return line(d, o, `S.setup.sub=${o?'null':`'${esc(d.name)}'`};render()`, true) + (o ? `<div style="padding:2px 0 12px">${chips(d,d.courses)}</div>` : ''); }).join('')}</div>`); }).join('');
+}
 function setupToggleTaken(course){ const t=S.setup.taken; if(t[course]){ delete t[course]; S.setup.tutorPick=S.setup.tutorPick.filter(x=>x!==course); } else t[course]={ grade:DEF_GRADE, year:defaultTaken() }; render(); }
 function setupTogglePick(course){ const a=S.setup.tutorPick, i=a.indexOf(course); if(i<0) a.push(course); else a.splice(i,1); render(); }
 function setupPick(k,v){ const a=S.setup[k], i=a.indexOf(v); if(i<0) a.push(v); else a.splice(i,1); render(); }
