@@ -3482,7 +3482,9 @@ function renderSetup(c){
           <div class="tiny" style="margin:2px 0 10px">Add your 8th period class, or one you have next semester. Skip this if there are none.</div>
           ${extra.map(course=>`<div class="takenrow"><span class="nm">${courseEmoji(course)} ${esc(course)}</span><button class="mini" aria-label="Remove ${esc(course)}" onclick="setupToggleExtra('${esc(course)}')">✕</button></div>`).join('')}
           ${addClass('Add a class', x=>inPlan.includes(x)||extra.includes(x), 'setupToggleExtra')}</div></div>
-      ${nav(1, 'Next', 'setupScheduleNext()', false)}`;
+      ${nav(1, 'Next', 'setupScheduleNext()', false)}
+      <button class="btn ghost sm" style="margin-top:10px" onclick="setupScheduleSkip()">Skip for now</button>
+      <div class="tiny" style="margin-top:4px">You can add it later in Account. Until then, nobody can book you during the school day, except 8th period.</div>`;
   } else if(step===3){
     const picked=Object.keys(st.taken);
     body = `<h2>Which classes have you already taken?</h2>
@@ -3547,6 +3549,12 @@ async function syncTakenClaims(taken){
 function setupScheduleNext(){
   const bad=scheduleProblem(S.schedDraft); if(bad){ A.setupMsg=bad; return render(); }
   A.setupMsg=''; S.setup.sched={ periods:{ ...S.schedDraft.periods }, lunch:S.schedDraft.lunch, eighth:S.schedDraft.eighth, early:S.schedDraft.early, earlyDay:S.schedDraft.earlyDay };
+  S.setup.taking=[...new Set(scheduleCourses(S.schedDraft).concat(S.setup.extra||[]))]; S.setup.step=3; render();
+}
+// Skipping leaves any schedule saved before as it was. Classes already picked
+// still go in the sidebar.
+function setupScheduleSkip(){
+  A.setupMsg=''; delete S.setup.sched;
   S.setup.taking=[...new Set(scheduleCourses(S.schedDraft).concat(S.setup.extra||[]))]; S.setup.step=3; render();
 }
 function setupToggleExtra(course){ const a=S.setup.extra, i=a.indexOf(course); if(i<0) a.push(course); else a.splice(i,1); render(); }
