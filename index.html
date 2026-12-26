@@ -526,6 +526,28 @@ function navClasses(){ if(S.tab==='classes' && !S.overlay) S.classesOpen=!S.clas
 const classKey = () => S.mode==='tutor' ? 'tutorClasses' : 'myClasses';
 // The sidebar side also picks which alias you act as: tutor posts and
 // replies go out under the tutor alias, everything else under the student one.
+// Which sides someone uses, from what they picked in setup: tutors tutor at
+// least one class, and tutor-only people keep no classes to get help in.
+// keepSide holds a side open while its last class is being swapped out.
+function sideOn(m){
+  const keep=S.keepSide||{};
+  return m==='tutor' ? !!(S.me.isTutor || keep.tutor) : !!(!S.me.isTutor || S.myClasses.length || keep.tutee);
+}
+const bothSides = () => sideOn('tutor') && sideOn('tutee');
+function fitMode(){
+  if(sideOn(S.mode)) return;
+  S.mode = S.mode==='tutor' ? 'tutee' : 'tutor';
+  A.role = (S.mode==='tutor' && A.profile && A.profile.tutor_alias) ? 'tutor' : 'student'; S.me.name=currentAlias();
+}
+const useCardHtml = () => `<div class="sectlabel">How you use SilverCircle</div>
+    <div class="card row"><div style="flex:1;min-width:0"><div style="font-weight:800">${bothSides() ? '🤝 Both' : sideOn('tutor') ? '🎓 Tutor' : '📖 Get help'}</div>
+      <div class="tiny">${bothSides() ? 'Switch sides with the tabs at the top of the sidebar.' : sideOn('tutor') ? 'You only see the tutor side.' : 'You only see the side for getting help.'}</div></div>
+      <button class="btn ghost sm" onclick="editAnswer(4)">Change</button></div>`;
+// Opens one survey question on its own, from Account. Saving it goes through
+// finishSetup, so the sidebar, booking and tutor list all follow.
+// 1 grade, 2 schedule, 3 classes taken, 4 how you use it, 5 classes you tutor, 6 when.
+function editAnswer(step){ S.setup=null; S.schedDraft=null; A.setupMsg=''; S.setupForce=true; setupState(); S.setup.step=S.setup.only=step; S.overlay=null; S._top=true; render(); }
+function cancelSetup(){ S.setupForce=false; S.setup=null; S.schedDraft=null; A.setupMsg=''; document.getElementById('app').classList.remove('auth'); S._top=true; render(); }
 function setMode(m){ S.mode=m; S.overlay=null; A.role = (m==='tutor' && A.profile && A.profile.tutor_alias) ? 'tutor' : 'student'; S.me.name=currentAlias(); render(); }
 function toggleMenu(v){ menuOpen = v===undefined ? !menuOpen : v; renderNav(); }
 function menuGo(tab){ menuOpen=false; go(tab); }
@@ -595,6 +617,7 @@ function renderInner(){
     renderSetup(document.getElementById('scroll'));
     return;
   }
+  if(!isAdmin()) fitMode();
   renderHead(); renderBody(); renderNav(); save();
 }
 
@@ -801,8 +824,8 @@ function renderNav(){
     </nav>` : `
     <div class="section" style="padding:12px 14px 0">I am a…</div>
     <div class="modes" style="margin-top:4px">
-      <button class="${S.mode==='tutor'?'on':''}" onclick="setMode('tutor')">🎓 Tutor</button>
-      <button class="${S.mode==='tutee'?'on':''}" onclick="setMode('tutee')">📖 Tutee</button>
+      ${sideOn('tutor') ? `<button class="${S.mode==='tutor'?'on':''}" onclick="setMode('tutor')">🎓 Tutor</button>` : ''}
+      ${sideOn('tutee') ? `<button class="${S.mode==='tutee'?'on':''}" onclick="setMode('tutee')">📖 Tutee</button>` : ''}
     </div>
     <nav>
       ${item('home','🏠','Home Screen')}
@@ -876,11 +899,11 @@ function renderSettings(c){
     <div class="card">
       ${hasGrade() ? `<div class="field"><label>Grade</label>
         <select onchange="setGrade(+this.value)">${GRADE_LEVELS.map(g=>`<option ${S.me.grade===g?'selected':''}>${g}</option>`).join('')}</select></div>` : ''}
-      <div class="field"><label>Open the sidebar on</label>
+      ${bothSides() ? `<div class="field"><label>Open the sidebar on</label>
         <div class="seg">
           <button class="${S.mode==='tutor'?'on':''}" onclick="setMode('tutor')">🎓 Tutor</button>
           <button class="${S.mode==='tutee'?'on':''}" onclick="setMode('tutee')">📖 Tutee</button>
-        </div></div>
+        </div></div>` : ''}
       <div class="field" style="margin-bottom:0"><label>Session reminders</label>
         <div class="seg">
           <button class="${remindOn()?'on':''}" onclick="setRemind(true)">🔔 5 minutes before</button>
@@ -888,6 +911,7 @@ function renderSettings(c){
         </div>
         <div class="tiny" style="margin-top:6px">Says where to go, five minutes before a confirmed session. Works while SilverCircle is open — on a phone, add it to your home screen.</div></div>
     </div>
+    ${useCardHtml()}
     <div class="sectlabel">Account</div>
     <div class="card">
       <div style="font-weight:800">${esc(A.profile.student_alias)}</div>
@@ -919,7 +943,7 @@ function renderHelp(c){
   c.innerHTML = `
     <h2 class="title">Help</h2>
     <div class="lead">How SilverCircle works.</div>
-    ${q('Tutor or Tutee?', 'Use the switch at the top of the sidebar. Tutee is for classes you want help in; Tutor is for classes you can teach. Each side keeps its own list of classes.')}
+    ${q('Tutor or Tutee?', 'You see the side you picked in setup. If you picked both, switch with the tabs at the top of the sidebar: Tutee is for classes you want help in, Tutor is for classes you can teach. To change your pick, open Settings and press Change.')}
     ${q('Adding classes', 'Press ＋ Add class under Classes in the sidebar and tap every class that applies. Classes you have already taken are set in Setup (Settings → Redo setup); you can only tutor those.')}
     ${q('Inside a class', 'On the Tutee side a class shows its Tutors: people who can help you. On the Tutor side it shows Tutees: students taking the class, whom you can offer help to. '+(ON.materials ? 'Materials is for shared links and notes. ' : '')+(CHAT_ON ? 'and Community is the class board.' : 'and Community, the class board, is coming soon.'))}
     ${q('Getting help', 'Open a class to see its tutors, then send a request, or accept an offer a tutor sends you. Once it is confirmed, it shows up on your calendar and home screen.')}
@@ -949,7 +973,7 @@ function scheduleNudgeHtml(){
   return `<div class="card row" style="margin-bottom:12px;border-color:#f3dcb4;background:#fffaf1">
     <div style="font-size:24px">🔔</div>
     <div style="flex:1"><div style="font-weight:800">Add your class schedule</div><div class="tiny">So nobody books tutoring with you during class.</div></div>
-    <button class="btn sm" onclick="S.schedDraft=null; openView({type:'classSchedule'})">Add it</button></div>`;
+    <button class="btn sm" onclick="editAnswer(2)">Add it</button></div>`;
 }
 // "This week" over the calendar, with the next tutoring session beside it
 // (it may be past this week, so the strip alone would not show it).
@@ -1550,6 +1574,7 @@ function renderAddClasses(c){
   `;
 }
 function toggleClass(course){
+  S.keepSide={ ...(S.keepSide||{}), [S.mode]:true };
   const key=classKey(), had=S[key].includes(course);
   S[key] = had ? S[key].filter(x=>x!==course) : [...S[key], course];
   render();
@@ -1565,6 +1590,7 @@ function saveClass(course, add){
   p.then(function(){ if(tutor) return loadData().then(render); }).catch(function(e){ toast(e.message); loadData().then(render); });
 }
 function removeClass(course){
+  S.keepSide={ ...(S.keepSide||{}), [S.mode]:true };
   S[classKey()]=S[classKey()].filter(x=>x!==course);
   render(); toast('Removed '+course);
   saveClass(course, false);
@@ -2566,21 +2592,6 @@ async function saveSchedule(d){
   rows.push({ user_id:me, kind:'unavailable', recurring:true, weekday:0, start_min:0, end_min:1, note:PLAN_NOTE+JSON.stringify({ periods:d.periods, lunch:d.lunch, eighth:d.eighth||'', early:d.early||'', earlyDay:d.early ? d.earlyDay||'' : '' }) });
   await sbFetch('/rest/v1/sl_availability', { method:'POST', headers:{ Prefer:'return=minimal' }, body:JSON.stringify(rows) });
 }
-function renderClassSchedule(c){
-  S.schedDraft = S.schedDraft || scheduleDraft();
-  c.innerHTML = `
-    <button class="back" onclick="S.schedDraft=null; closeView()">‹ Back</button>
-    <h2 class="title">My class schedule</h2>
-    <div class="lead">So no one books tutoring while you're in class.</div>
-    ${scheduleEditorHtml(S.schedDraft)}
-    <div style="margin-top:14px"><button class="btn" id="cs_save" onclick="saveScheduleView(this)">Save schedule</button></div>`;
-}
-async function saveScheduleView(btn){
-  const bad=scheduleProblem(S.schedDraft); if(bad){ toast(bad); return; }
-  btn.disabled=true; btn.textContent='Saving…';
-  try{ await saveSchedule(S.schedDraft); await loadData(); S.schedDraft=null; closeView(); toast('Class schedule saved'); }
-  catch(e){ toast(e.message); btn.disabled=false; btn.textContent='Save schedule'; }
-}
 function scheduleSummaryHtml(){
   const plan=myPlan(), B=bell();
   if(plan && plan.periods) return (plan.early ? `<div class="row" style="margin-bottom:6px"><span class="tiny" style="width:66px;font-weight:800">Early bird</span><span style="font-weight:700;font-size:14px">${esc(plan.early)}${plan.earlyDay?' · '+esc(plan.earlyDay):''}</span><span class="tiny" style="margin-left:auto">${minLabel(EARLY.start)} – ${minLabel(EARLY.end)}</span></div>` : '')
@@ -2918,22 +2929,28 @@ function respondSeries(ids, accept){
     }).catch(function(e){ toast(e.message); });
 }
 function renderTutoring(c){
+  // With both sides on, the page follows the tab. With one, anything left over
+  // from the other side still shows, so no session is ever hidden.
+  const two=bothSides(), T=S.mode==='tutor';
+  const incoming = T || !two ? S.incoming : [], requests = !T || !two ? S.myRequests : [];
+  const waiting = !two ? 0 : T ? S.myRequests.filter(r=>r.status==='offered').length : S.incoming.filter(r=>r.status==='pending').length;
   const ratedIds=new Set((S.ratings||[]).map(r=>r.request_id));
   const rateBtn = r => ON.ratings && r.status==='done' && r.student_id===A.user.id && !ratedIds.has(r.id) ? `<button class="btn ghost sm" style="margin-left:auto" onclick="openView({type:'rate', id:'${r.id}'})">⭐ Rate</button>` : '';
-  const inc = S.incoming.filter(r=>r.status==='pending');
-  const offers = S.myRequests.filter(r=>r.status==='offered');
-  const mine = S.myRequests.filter(r=>r.status!=='cancelled' && r.status!=='offered');
-  const tutoring = sessionsList().filter(s=>s.role==='tutor');
+  const inc = incoming.filter(r=>r.status==='pending');
+  const offers = requests.filter(r=>r.status==='offered');
+  const mine = requests.filter(r=>r.status!=='cancelled' && r.status!=='offered');
+  const tutoring = incoming.length ? sessionsList().filter(s=>s.role==='tutor') : [];
   const label = { pending:'Pending', offered:'Offered', accepted:'Confirmed', declined:'Declined', done:'Done' };
   const style = { accepted:'background:#e4f6ec;color:#2e9b6a', done:'background:#eef0f6;color:#5b6077', declined:'background:#fdecef;color:#c23b5e' };
   c.innerHTML=`
     <h2 class="title">Tutoring</h2>
     <div class="lead">Your requests and sessions.</div>
+    ${waiting ? `<div class="card row" style="cursor:pointer;border-color:#f3dcb4;background:#fffaf1" onclick="setMode('${T?'tutee':'tutor'}')"><div style="flex:1;font-weight:800">${waiting} waiting on your ${T?'Tutee':'Tutor'} side</div><div style="color:var(--muted)">›</div></div>` : ''}
     ${ratePromptHtml()}
-    ${S.me.isTutor ? `<button class="btn" style="margin-bottom:6px" onclick="openView({type:'schedule'})">📅 Schedule a session with a student</button>` : ''}
+    ${T && S.me.isTutor ? `<button class="btn" style="margin-bottom:6px" onclick="openView({type:'schedule'})">📅 Schedule a session with a student</button>` : ''}
 
-    ${S.incoming.filter(r=>r.status==='offered').length ? `<div class="sectlabel">Waiting on the student</div>
-      ${S.incoming.filter(r=>r.status==='offered').map(r=>`<div class="card"><div class="row">
+    ${incoming.filter(r=>r.status==='offered').length ? `<div class="sectlabel">Waiting on the student</div>
+      ${incoming.filter(r=>r.status==='offered').map(r=>`<div class="card"><div class="row">
         <div class="avatar" style="background:${courseColor(r.course)}">${initials(r.student_alias)}</div>
         <div style="min-width:0;flex:1"><div style="font-weight:800">${esc(r.student_alias)} <span class="tiny">· ${esc(r.course)}</span></div>
           <div class="tiny">${r.date ? esc(fmtDate(r.date))+' · '+esc(r.time||'TBD') : 'No date yet'}${r.location?' · 📍 '+esc(r.location):''}</div></div>
@@ -2941,7 +2958,7 @@ function renderTutoring(c){
         ${cancelBtn(r.id,'offer').replace('margin-left:auto;','')}
       </div>${actsHtml(r)}</div>`).join('')}` : ''}
 
-    ${S.me.isTutor || inc.length ? `
+    ${(T && S.me.isTutor) || inc.length ? `
       <div class="sectlabel">Requests to you ${inc.length?`(${inc.length})`:''}</div>
       ${inc.length ? requestGroups(inc).map(g=>g.length>1 ? seriesCard(g) : g[0]).map(r=>typeof r==='string' ? r : `
         <div class="card">
@@ -2971,18 +2988,18 @@ function renderTutoring(c){
         ${actsHtml(r)}
       </div>`).join('')}` : ''}
 
-    ${tutoring.length ? `<div class="sectlabel">Students you're tutoring · tap one to see their sessions</div>${sessionsByStudent(S.incoming.filter(r=>r.status==='accepted')).map(g=>studentCardHtml(g)).join('')}` : ''}
+    ${tutoring.length ? `<div class="sectlabel">Students you're tutoring · tap one to see their sessions</div>${sessionsByStudent(incoming.filter(r=>r.status==='accepted')).map(g=>studentCardHtml(g)).join('')}` : ''}
 
-    ${S.incoming.filter(r=>r.status==='done').length ? `<div class="sectlabel">Completed sessions · ${hoursLink(`<u>${hoursLabel(S.hours)} service hours</u>`)}</div>
-      ${S.incoming.filter(r=>r.status==='done').sort((a,b)=>(b.done_at||'').localeCompare(a.done_at||'')).map(r=>`<div class="card row">
+    ${incoming.filter(r=>r.status==='done').length ? `<div class="sectlabel">Completed sessions · ${hoursLink(`<u>${hoursLabel(S.hours)} service hours</u>`)}</div>
+      ${incoming.filter(r=>r.status==='done').sort((a,b)=>(b.done_at||'').localeCompare(a.done_at||'')).map(r=>`<div class="card row">
         <div class="avatar" style="background:${courseColor(r.course)}">${courseEmoji(r.course)}</div>
         <div style="min-width:0;flex:1"><div style="font-weight:800">${esc(r.course)} <span class="tiny">· with ${esc(r.student_alias)}</span></div>
           <div class="tiny">${esc(r.topic)} · ${esc(fmtDate(r.date))} ${esc(r.time||'')} · ${sessMin(r)} min${r.done_at?' · logged '+esc(new Date(r.done_at).toLocaleDateString()):''}</div></div>
         <button class="mini danger" style="border:1px solid #f5d3dc;background:#fff;color:#c23b5e;border-radius:10px;padding:7px 10px;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer" onclick="removeDone('${r.id}')">Remove</button>
       </div>`).join('')}` : ''}
 
-    <div class="sectlabel">Your tutoring (as student)</div>
-    ${mine.length ? mine.map(r=>`
+    ${T && !mine.length ? '' : '<div class="sectlabel">Your tutoring (as student)</div>'}
+    ${T && !mine.length ? '' : mine.length ? mine.map(r=>`
       <div class="card"><div class="row">
         <div class="avatar" style="background:${courseColor(r.course)}">${courseEmoji(r.course)}</div>
         <div style="min-width:0"><div style="font-weight:800">${esc(r.course)}</div>
@@ -3366,6 +3383,22 @@ async function saveBio(){
     toast(bio ? 'Saved' : 'Removed'); render();
   }catch(e){ toast(e.message); if(btn){ btn.disabled=false; btn.textContent='Save'; } }
 }
+// Every setup answer in one place, each with its own Edit.
+function answersHtml(){
+  const me=S.me, plan=myPlan(), none='<span class="tiny">Not set yet</span>';
+  const row=(step,label,val)=>`<div style="padding:12px 0;border-top:1px solid var(--line)"><div class="row"><div style="flex:1;font-weight:800;font-size:14px">${label}</div><button class="btn ghost sm" style="padding:4px 12px" aria-label="Edit ${label.toLowerCase()}" onclick="editAnswer(${step})">Edit</button></div><div style="margin-top:4px;font-size:14px">${val}</div></div>`;
+  const chips=(list,none)=>list.length ? `<div class="cchips">${list.join('')}</div>` : none;
+  return `<div class="sectlabel">Your setup answers</div>
+    <div class="card" style="padding-top:2px">
+      ${hasGrade() ? row(1,'Grade','Grade '+me.grade).replace('border-top:1px solid var(--line)','') : ''}
+      ${row(4,'How you use SilverCircle', bothSides() ? '🤝 Both. Switch with the tabs at the top of the sidebar.' : sideOn('tutor') ? '🎓 Tutor only' : '📖 Get help only')}
+      ${hasSchedule() ? row(2,'Class schedule', plan || mySchedule().length ? scheduleSummaryHtml() : none) : ''}
+      ${me.isTutor ? row(3,"Classes you've taken", chips((S.taken||[]).slice().sort((a,b)=>a.course.localeCompare(b.course)).map(g=>classChip(g.course, g.grade, g.status==='verified'||g.status==='rejected' ? g.status : 'pending', g.year)), none))
+        + row(5,'Classes you tutor', chips(me.tutorCourses.map(tc=>classChip(tc.course, tc.grade, tc.verify, tc.year)), none)+chipKey)
+        + row(6,'When you can tutor', esc(me.avail||'Not set yet')+' · '+esc(A.profile.tutor_format||'In person')) : ''}
+    </div>
+    <div class="tiny" style="margin:0 2px 12px">During the school day, tutoring only happens in a study hall you both have. 8th period works when you both have Resource or no class.</div>`;
+}
 function renderProfile(c){
   const me=S.me;
   if(isAdmin()){
@@ -3386,7 +3419,7 @@ function renderProfile(c){
     <div class="card">
       <div class="row"><div class="avatar" style="width:54px;height:54px;font-size:20px;background:linear-gradient(135deg,var(--blue),var(--purple))">${initials(me.name)}</div>
         <div style="flex:1"><div style="font-weight:800;font-size:17px">${esc(A.profile.student_alias)}</div>
-        <div class="tiny">${A.profile.tutor_alias ? 'Tutoring as '+esc(A.profile.tutor_alias)+' · ' : ''}${hasGrade() ? (me.isTutor?'Tutor + Student':'Student')+' · Grade '+me.grade : (A.profile.role==='board'?'Board':'Administrator')} ${roleBadge(A.profile.role)}</div></div></div>
+        <div class="tiny">${A.profile.tutor_alias ? 'Tutoring as '+esc(A.profile.tutor_alias)+' · ' : ''}${hasGrade() ? (bothSides()?'Tutor + Student':me.isTutor?'Tutor':'Student')+' · Grade '+me.grade : (A.profile.role==='board'?'Board':'Administrator')} ${roleBadge(A.profile.role)}</div></div></div>
     </div>
     ${eighthNudgeHtml()}
     ${bioCardHtml()}
@@ -3398,32 +3431,14 @@ function renderProfile(c){
         <div class="stat"><div class="n" style="color:var(--blue-d)">${S.helped}</div><div class="l">students helped</div></div>
         <div class="stat"><div class="n" style="color:var(--purple)">${me.tutorCourses.length}</div><div class="l">subjects</div></div>
       </div>
-      <div class="sectlabel">Classes you tutor</div>
-      <div class="card">
-        ${me.tutorCourses.length ? `<div class="cchips">${me.tutorCourses.map(tc=>classChip(tc.course, tc.grade, tc.verify, tc.year)).join('')}</div>${chipKey}` : `<div class="tiny">No classes added yet.</div>`}
-        <button class="btn ghost sm" style="margin-top:10px" onclick="openView({type:'becomeTutor'})">Edit tutoring classes</button>
-      </div>
-      <div class="tiny" style="margin:12px 2px">🗓️ Available: ${esc(me.avail||'not set')}</div>
-    ` : `
-      <div class="card" style="text-align:center;margin-top:12px">
-        <div style="font-size:36px">✋</div>
-        <div style="font-weight:800;margin:6px 0 2px">Become a tutor</div>
-        <div class="tiny" style="margin-bottom:12px">Help classmates in classes you've taken — and earn verified service hours.</div>
-        <button class="btn green" onclick="openView({type:'becomeTutor'})">Get started</button>
-      </div>
-    `}
-
-    <div class="sectlabel">Classes I've taken ${S.editTaken ? '' : `<button class="btn ghost sm" style="margin-left:8px;padding:4px 10px" onclick="startEditTaken()">Edit</button>`}</div>
-    ${S.editTaken ? takenEditorHtml() : `<div class="card">
-      ${(S.taken||[]).length ? `<div class="cchips">${(S.taken||[]).slice().sort((a,b)=>a.course.localeCompare(b.course)).map(g=>classChip(g.course, g.grade, g.status==='verified'||g.status==='rejected' ? g.status : 'pending', g.year)).join('')}</div>${chipKey}` : `<div class="tiny">None entered yet. These are the classes you can tutor.</div>`}
-      <div class="tiny" style="margin-top:4px">Only classes here can be tutored.</div>
-    </div>`}
-
-    ${hasSchedule() ? `<div class="sectlabel">Class schedule <button class="btn ghost sm" style="margin-left:8px;padding:4px 10px" onclick="S.schedDraft=null; openView({type:'classSchedule'})">Edit</button></div>
-    <div class="card">${scheduleSummaryHtml()}<div class="tiny" style="margin-top:8px">During the school day you can only be tutored or tutor in a study hall, and only with someone who has study hall then too. 8th period (2:45–3:30) works when you both have Resource or no class.</div></div>` : ''}
+    ` : S.helped ? `
+      <div class="sectlabel">Community service</div>
+      <div class="statgrid"><div class="stat" style="cursor:pointer" onclick="openView({type:'hours'})" title="See every session"><div class="n" style="color:var(--green)">${hoursLabel(S.hours)}</div><div class="l">hours ›</div></div></div>
+    ` : ''}
+    ${answersHtml()}
 
     <div class="sectlabel">Account</div>
-    <div class="card tiny">🔒 Other members only ever see your aliases. Your name and email stay with the school administrator; coordination happens in-app.</div>
+    <div class="card tiny">🔒 Other students see your alias, not your real name or email. The student board and school administrators can see your name and email.</div>
     <button class="btn gray" style="margin-top:14px" onclick="logOut()">Log out</button>
   `;
 }
@@ -3456,11 +3471,15 @@ function setupState(){
 }
 function renderSetup(c){
   const st=setupState(), step=st.step;
-  const bar=`<div class="progress">${[1,2,3,4,5,6].map(i=>`<span class="${i<=step?'on':''}"></span>`).join('')}</div>`;
+  const only=st.only===step;   // one question, opened from Account
+  const bar=st.only ? '' : `<div class="progress">${[1,2,3,4,5,6].map(i=>`<span class="${i<=step?'on':''}"></span>`).join('')}</div>`;
   // One dropdown that adds a class at a time, grouped by subject.
   const addClass = (label, has, fn) => `<select aria-label="${label}" style="width:100%;padding:11px 12px;border:1.5px solid #e5e2f0;border-radius:11px;font:inherit;font-size:14px;background:#fff" onchange="if(this.value) ${fn}(this.value)"><option value="">＋ ${label}…</option>${DEPTS.map(dep=>{ const cs=dep.courses.filter(x=>!has(x)); return cs.length ? `<optgroup label="${dep.emoji} ${esc(dep.name)}">${cs.map(x=>`<option>${esc(x)}</option>`).join('')}</optgroup>` : ''; }).join('')}</select>`;
-  const nav = (backStep, nextLabel, nextFn, disabled) => `<div class="row" style="gap:8px;margin-top:18px">
-      ${backStep && !(backStep===1 && !hasGrade()) ? `<button class="btn gray" style="flex:1" onclick="A.setupMsg='';S.setup.step=${backStep};render()">Back</button>` : (S.setupForce ? `<button class="btn gray" style="flex:1" onclick="S.setupForce=false;S.setup=null;render()">Cancel</button>` : '')}
+  const nav = (backStep, nextLabel, nextFn, disabled) => only ? `<div class="row" style="gap:8px;margin-top:18px">
+      <button class="btn gray" style="flex:1" onclick="cancelSetup()">Cancel</button>
+      <button class="btn" style="flex:2" ${disabled?'disabled':''} onclick="${/^S\.setup\.step=\d;render\(\)$/.test(nextFn) && step!==4 ? 'finishSetup(this)' : nextFn}">${step===4 && nextLabel==='Next' ? 'Next' : 'Save'}</button>
+    </div>` : `<div class="row" style="gap:8px;margin-top:18px">
+      ${backStep && !(backStep===1 && !hasGrade()) ? `<button class="btn gray" style="flex:1" onclick="A.setupMsg='';S.setup.step=${backStep};render()">Back</button>` : (S.setupForce ? `<button class="btn gray" style="flex:1" onclick="cancelSetup()">Cancel</button>` : '')}
       <button class="btn" style="flex:2" ${disabled?'disabled':''} onclick="${nextFn}">${nextLabel}</button>
     </div>`;
   let body='';
@@ -3476,17 +3495,17 @@ function renderSetup(c){
     if(!st.extra){ const inPlan=scheduleCourses(S.schedDraft); st.extra=st.taking.filter(x=>!inPlan.includes(x)); }
     const inPlan=scheduleCourses(S.schedDraft), extra=st.extra.filter(x=>!inPlan.includes(x));
     body = `<h2>${hasGrade() ? "What's your class schedule?" : 'Welcome, '+esc(A.profile.student_alias)}</h2>
-      <div class="lead">${hasGrade() ? '' : "What's your class schedule? "}These classes fill your sidebar, and nobody can book you during class.</div>
+      <div class="lead">${hasGrade() ? '' : "What's your class schedule? "}Nobody can book you during class. If you're getting help, these classes fill your sidebar too.</div>
       <div style="text-align:left">${scheduleEditorHtml(S.schedDraft)}
         <div class="card"><div style="font-weight:800;font-size:14px">Any other classes?</div>
           <div class="tiny" style="margin:2px 0 10px">Add your 8th period class, or one you have next semester. Skip this if there are none.</div>
           ${extra.map(course=>`<div class="takenrow"><span class="nm">${courseEmoji(course)} ${esc(course)}</span><button class="mini" aria-label="Remove ${esc(course)}" onclick="setupToggleExtra('${esc(course)}')">✕</button></div>`).join('')}
           ${addClass('Add a class', x=>inPlan.includes(x)||extra.includes(x), 'setupToggleExtra')}</div></div>
-      ${nav(1, 'Next', 'setupScheduleNext()', false)}`;
+      ${nav(1, 'Next', 'setupScheduleNext(this)', false)}`;
   } else if(step===3){
     const picked=Object.keys(st.taken);
     body = `<h2>Which classes have you already taken?</h2>
-      <div class="lead">Only finished classes you might want to tutor, once ${ON.grades ? 'an administrator checks the grade' : 'the school clears you'}. Skip this if you just want help.</div>
+      <div class="lead">Only finished classes you might want to tutor, once ${ON.grades ? 'an administrator checks the grade' : 'the school clears you'}. ${st.only ? '' : 'Skip this if you just want help.'}</div>
       <div class="card" style="text-align:left">
         ${picked.map(course=>`<div class="takenrow"><span class="nm">${courseEmoji(course)} ${esc(course)}</span>
           ${ON.grades ? `<select aria-label="Grade in ${esc(course)}" onchange="S.setup.taken['${esc(course)}'].grade=this.value">${LETTERS.map(g=>`<option ${st.taken[course].grade===g?'selected':''}>${g}</option>`).join('')}</select>` : ''}
@@ -3494,7 +3513,8 @@ function renderSetup(c){
           <button class="mini" aria-label="Remove ${esc(course)}" onclick="setupToggleTaken('${esc(course)}')">✕</button>
         </div>`).join('')}
         <div style="${picked.length?'margin-top:10px':''}">${addClass('Add a class you took', x=>!!st.taken[x], 'setupToggleTaken')}</div></div>
-      ${nav(2, picked.length ? 'Next · '+picked.length+' taken' : 'Skip', 'S.setup.step=4;render()', false)}`;
+      ${only && S.me.isTutor && !st.tutorPick.length ? '<div class="tiny" style="margin:8px 2px 0">That was the last class you tutor, so you will come off the tutor list. Sessions already booked and your hours stay.</div>' : ''}
+      ${st.only===4 ? nav(4, 'Next', 'S.setup.step=5;render()', !picked.length) : nav(2, picked.length ? 'Next · '+picked.length+' taken' : 'Skip', 'S.setup.step=4;render()', false)}`;
   } else if(step===4){
     const taken=Object.keys(st.taken);
     const wantsTutor = st.use==='tutor' || st.use==='both';
@@ -3502,10 +3522,12 @@ function renderSetup(c){
     body = `<h2>How will you use SilverCircle?</h2>
       <div class="lead">You can change this any time.</div>
       ${opt('help','📖','Get help','Find tutors for the classes you are taking.')}
-      ${opt('tutor','🎓','Help others','Tutor the classes you have taken and earn service hours.', !taken.length)}
-      ${opt('both','🤝','Both','Get help in some classes, tutor in others.', !taken.length)}
-      ${!taken.length ? `<div class="tiny" style="margin:4px 2px 0">Tutoring needs at least one class you have taken — go back a step to add some.</div>` : ''}
-      ${wantsTutor && taken.length ? nav(3, 'Next', 'S.setup.step=5;render()', false) : nav(3, 'Finish', 'finishSetup(this)', false)}`;
+      ${opt('tutor','🎓','Help others','Tutor the classes you have taken and earn service hours.', !taken.length && !only)}
+      ${opt('both','🤝','Both','Get help in some classes, tutor in others.', !taken.length && !only)}
+      ${!taken.length && !only ? `<div class="tiny" style="margin:4px 2px 0">Tutoring needs at least one class you have taken — go back a step to add some.</div>` : ''}
+      ${S.me.isTutor && st.use==='help' ? '<div class="tiny" style="margin:8px 2px 0">You will come off the tutor list. Sessions already booked and your hours stay.</div>' : ''}
+      ${S.myClasses.length && st.use==='tutor' ? '<div class="tiny" style="margin:8px 2px 0">Your own classes will come off your sidebar, and tutors will stop offering you help in them.</div>' : ''}
+      ${only && wantsTutor && !taken.length ? nav(3, 'Next', 'S.setup.step=3;render()', false) : wantsTutor && taken.length && !(only && st.tutorPick.length && availText(st)) ? nav(3, 'Next', 'S.setup.step=5;render()', false) : nav(3, 'Finish', 'finishSetup(this)', false)}`;
   } else if(step===5){
     const taken=Object.keys(st.taken);
     body = `<h2>Which of these will you tutor?</h2>
@@ -3544,10 +3566,12 @@ async function syncTakenClaims(taken){
   const submit=Object.entries(taken).filter(([course])=>!have.some(g=>keep.has(g.id) && g.course===course)).map(([course,v])=>({ user_id:me, course, grade:v.grade, year:v.year }));
   if(submit.length) await sbFetch('/rest/v1/sl_grades', { method:'POST', headers:{ Prefer:'return=minimal' }, body:JSON.stringify(submit) });
 }
-function setupScheduleNext(){
+function setupScheduleNext(btn){
   const bad=scheduleProblem(S.schedDraft); if(bad){ A.setupMsg=bad; return render(); }
   A.setupMsg=''; S.setup.sched={ periods:{ ...S.schedDraft.periods }, lunch:S.schedDraft.lunch, eighth:S.schedDraft.eighth, early:S.schedDraft.early, earlyDay:S.schedDraft.earlyDay };
-  S.setup.taking=[...new Set(scheduleCourses(S.schedDraft).concat(S.setup.extra||[]))]; S.setup.step=3; render();
+  S.setup.taking=[...new Set(scheduleCourses(S.schedDraft).concat(S.setup.extra||[]))];
+  if(S.setup.only) return finishSetup(btn);
+  S.setup.step=3; render();
 }
 function setupToggleExtra(course){ const a=S.setup.extra, i=a.indexOf(course); if(i<0) a.push(course); else a.splice(i,1); render(); }
 function setupToggleTaken(course){ const t=S.setup.taken; if(t[course]){ delete t[course]; S.setup.tutorPick=S.setup.tutorPick.filter(x=>x!==course); } else t[course]={ grade:DEF_GRADE, year:defaultTaken() }; render(); }
@@ -3555,37 +3579,48 @@ function setupTogglePick(course){ const a=S.setup.tutorPick, i=a.indexOf(course)
 function setupPick(k,v){ const a=S.setup[k], i=a.indexOf(v); if(i<0) a.push(v); else a.splice(i,1); render(); }
 
 async function finishSetup(btn){
-  const st=S.setup, me=A.user.id;
-  const wantsTutor=(st.use==='tutor'||st.use==='both') && Object.keys(st.taken).length>0;
+  const st=S.setup, me=A.user.id, only=st.only;
   const picks=st.tutorPick.filter(c=>st.taken[c]);
+  // Removing the last class you tutor, from Account, ends tutoring.
+  const wantsTutor=(st.use==='tutor'||st.use==='both') && Object.keys(st.taken).length>0 && !(only===3 && !picks.length);
   const avail=availText(st);
-  if(wantsTutor && !picks.length){ A.setupMsg='Pick at least one class to tutor, or choose Get help.'; return render(); }
-  if(wantsTutor && !avail){ A.setupMsg='Pick at least one day and one time you can help.'; return render(); }
+  // Tutor only: no classes to get help in. Otherwise use the ones picked, or
+  // the ones already in their schedule when they are switching back.
+  const small = only && only<3;   // grade or schedule: nothing about tutoring changes
+  const taking = st.use==='tutor' && (wantsTutor || small) ? [] : st.taking.length ? st.taking : scheduleCourses(st.sched || myPlan());
+  if(wantsTutor && !small && st.use==='both' && !taking.length){ A.setupMsg=only ? 'Add your class schedule in Account first, so we know what you want help in.' : 'Add at least one class you want help in: press Back to your schedule. Or choose Help others.'; return render(); }
+  if(wantsTutor && !small && !picks.length){ if(only) st.step=5; A.setupMsg='Pick at least one class to tutor, or choose Get help.'; return render(); }
+  if(wantsTutor && !small && !avail){ if(only) st.step=6; A.setupMsg='Pick at least one day and one time you can help.'; return render(); }
   if(ON.money && wantsTutor && !st.payPref){ A.setupMsg='Pick how you would like to be paid: service hours, money, or both.'; return render(); }
   A.setupMsg=''; if(btn){ btn.disabled=true; btn.textContent='Saving…'; }
   try{
-    await sbFetch('/rest/v1/sl_profiles?id=eq.'+me, { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ ...(hasGrade() ? { grade_level:st.grade } : { grade_level:null }), onboarded_at:new Date().toISOString(), ...(wantsTutor ? { tutor_bio:st.bio, tutor_format:st.format, ...(ON.money ? { tutor_pay_pref:st.payPref } : {}) } : {}) }) });
+    await sbFetch('/rest/v1/sl_profiles?id=eq.'+me, { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ ...(hasGrade() ? { grade_level:st.grade } : { grade_level:null }), onboarded_at:new Date().toISOString(), ...(wantsTutor && !small ? { tutor_bio:st.bio, tutor_format:st.format, ...(ON.money ? { tutor_pay_pref:st.payPref } : {}) } : {}) }) });
     // Classes now.
-    await sbFetch('/rest/v1/sl_student_classes?user_id=eq.'+me, { method:'DELETE', headers:{ Prefer:'return=minimal' } });
-    if(st.taking.length) await sbFetch('/rest/v1/sl_student_classes', { method:'POST', headers:{ Prefer:'return=minimal' }, body:JSON.stringify(st.taking.map(course=>({ user_id:me, course }))) });
-    await syncTakenClaims(st.taken);
+    if(!only || only===2 || only===4){
+      await sbFetch('/rest/v1/sl_student_classes?user_id=eq.'+me, { method:'DELETE', headers:{ Prefer:'return=minimal' } });
+      if(taking.length) await sbFetch('/rest/v1/sl_student_classes', { method:'POST', headers:{ Prefer:'return=minimal' }, body:JSON.stringify(taking.map(course=>({ user_id:me, course }))) });
+    }
+    // Only when they changed: re-sending puts every class back in line to be cleared.
+    if(!only || only===3 || (only===4 && wantsTutor && Object.keys(st.taken).some(c=>!(S.taken||[]).some(g=>g.course===c)))) await syncTakenClaims(st.taken);
     if(hasSchedule() && st.sched) await saveSchedule(st.sched);
     S.schedDraft=null;
     // Tutoring.
-    if(wantsTutor){
+    if(small){ /* tutoring untouched */ }
+    else if(wantsTutor){
       await ensureTutorAlias();
       await sbFetch('/rest/v1/sl_tutor_courses?user_id=eq.'+me, { method:'DELETE', headers:{ Prefer:'return=minimal' } });
       await sbFetch('/rest/v1/sl_tutor_courses', { method:'POST', headers:{ Prefer:'return=minimal' }, body:JSON.stringify(picks.map(course=>({ user_id:me, course, grade:st.taken[course].grade, year:st.taken[course].year, availability:avail }))) });
-    }
+    } else if(S.tutorClasses.length) await sbFetch('/rest/v1/sl_tutor_courses?user_id=eq.'+me, { method:'DELETE', headers:{ Prefer:'return=minimal' } });   // help only: off the tutor list
     // Re-read the profile so onboarded_at (and any new tutor alias) is current;
     // otherwise the stale copy sends people straight back into setup.
     A.profile.onboarded_at = new Date().toISOString();
     await loadProfile();
     await loadData();
-    S.setup=null; S.setupForce=false;
-    S.mode = st.use==='tutor' ? 'tutor' : 'tutee'; A.role=(S.mode==='tutor' && A.profile.tutor_alias) ? 'tutor' : 'student'; S.me.name=currentAlias();
+    S.setup=null; S.setupForce=false; S.keepSide=null;
+    if(!only || only===4) S.mode = wantsTutor && st.use==='tutor' ? 'tutor' : 'tutee';
+    fitMode(); A.role=(S.mode==='tutor' && A.profile.tutor_alias) ? 'tutor' : 'student'; S.me.name=currentAlias();
     document.getElementById('app').classList.remove('auth');
-    go('home'); toast(wantsTutor ? 'All set — you can tutor '+picks.length+' class'+(picks.length===1?'':'es') : 'All set!');
+    go(only ? 'profile' : 'home'); toast(only ? 'Saved' : wantsTutor ? 'All set — you can tutor '+picks.length+' class'+(picks.length===1?'':'es') : 'All set!');
   }catch(e){
     A.setupMsg=e.message; render();
   }
@@ -3677,44 +3712,9 @@ function parseAvail(str){
   return { days:Array.from(new Set(days)), times };
 }
 // Editing classes taken from the Profile page.
-function startEditTaken(){
-  const t={}; (S.taken||[]).forEach(g=>{ t[g.course]={ grade:g.grade||DEF_GRADE, year:g.year||defaultTaken(), status:g.status }; });
-  S.editTaken=t; render();
-}
-function takenEditorHtml(){
-  const t=S.editTaken, picked=Object.keys(t).sort();
-  return `<div class="card">
-    <div class="tiny" style="margin-bottom:6px">Tap every class you have finished.${ON.grades ? ' Changing a verified grade sends it back for checking.' : ''}</div>
-    ${DEPTS.map(dep=>`<div class="sectlabel" style="margin-top:10px">${dep.emoji} ${dep.name}</div><div class="chips">
-      ${dep.courses.map(course=>`<button class="chip ${t[course]?'dept':''}" style="${t[course]?'background:'+dep.color:''}" onclick="toggleEditTaken('${esc(course)}')">${t[course]?'✓ ':''}${esc(course)}</button>`).join('')}
-    </div>`).join('')}
-    ${picked.length ? `<div class="sectlabel" style="margin-top:14px">${ON.grades ? 'Grades' : 'When you took them'}</div><div style="padding:0 4px">
-      ${picked.map(course=>`<div class="takenrow"><span class="nm">${courseEmoji(course)} ${esc(course)}${t[course].status==='verified'?' <span class="verified">✓</span>':''}</span>
-        ${ON.grades ? `<select onchange="S.editTaken['${esc(course)}'].grade=this.value">${LETTERS.map(g=>`<option ${t[course].grade===g?'selected':''}>${g}</option>`).join('')}</select>` : ''}
-        <select onchange="S.editTaken['${esc(course)}'].year=this.value">${TAKEN_GRADES.map(y=>`<option ${t[course].year===y?'selected':''}>${y}</option>`).join('')}</select>
-      </div>`).join('')}</div>` : ''}
-    <div class="row" style="gap:8px;margin-top:14px">
-      <button class="btn gray" style="flex:1" onclick="S.editTaken=null;render()">Cancel</button>
-      <button class="btn" style="flex:2" id="tk_save" onclick="saveTaken()">Save</button>
-    </div>
-  </div>`;
-}
-function toggleEditTaken(course){ const t=S.editTaken; if(t[course]) delete t[course]; else t[course]={ grade:DEF_GRADE, year:defaultTaken() }; render(); }
-async function saveTaken(){
-  const btn=$('tk_save'); if(btn){ btn.disabled=true; btn.textContent='Saving…'; }
-  try{
-    const taken={}; Object.entries(S.editTaken).forEach(([c,v])=>{ taken[c]={ grade:v.grade, year:v.year }; });
-    await syncTakenClaims(taken);
-    // Tutoring stays limited to classes taken: drop tutor courses no longer on the list.
-    const gone=S.tutorClasses.filter(c=>!taken[c]);
-    if(gone.length) await sbFetch('/rest/v1/sl_tutor_courses?user_id=eq.'+A.user.id+'&course=in.('+gone.flatMap(courseKeys).map(c=>'"'+c.replace(/"/g,'')+'"').join(',')+')', { method:'DELETE', headers:{ Prefer:'return=minimal' } });
-    await loadData();
-    S.editTaken=null; toast('Saved'); render();
-  }catch(e){ toast(e.message); if(btn){ btn.disabled=false; btn.textContent='Save'; } }
-}
 function toggleTutorCourse(course){ const d=S.overlay.draft; const g=(S.taken||[]).find(x=>x.course===course); if(!g) return; if(d.courses[course])delete d.courses[course]; else d.courses[course]={grade:g.grade||DEF_GRADE,year:g.year||defaultTaken()}; render(); }
 // Classes taken are edited in setup, step 3.
-function editTaken(){ S.overlay=null; go('profile'); startEditTaken(); }
+function editTaken(){ editAnswer(3); }
 function d_grade(course,v){ S.overlay.draft.courses[course].grade=v; }
 function d_year(course,v){ S.overlay.draft.courses[course].year=v; }
 async function finishTutor(){
@@ -4185,7 +4185,6 @@ function renderOverlay(c){
   if(o.type==='search') return renderSearch(c);
   if(o.type==='addClasses') return renderAddClasses(c);
   if(o.type==='schedule') return renderSchedule(c);
-  if(o.type==='classSchedule') return renderClassSchedule(c);
   if(o.type==='retime') return renderRetime(c);
   if(o.type==='chat') return renderChat(c);
   if(o.type==='adminDay') return renderAdminDay(c);
