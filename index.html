@@ -442,7 +442,7 @@ const DEPTS = [
   { name:'Health Sciences', emoji:'🩺', color:'#5fb9a7', courses:['Principles of Biomedical Science','Sports Med & Emerg Tx','Sports Med II','HSC:113 Med Term'] },
   { name:'Art', emoji:'🎨', color:'#e8699c', courses:['Commercial Art','Drawing I','Drawing II','Painting','Ceramics I','Ceramics II','Sculpture','Photography I','Photography II','AP 2D Studio Art','AP 3D Studio Art'] },
   { name:'Music', emoji:'🎵', color:'#9b7ad6', courses:['Freshman Band','Band','9/10 Orchestra','11/12 Orchestra','PV Singers','Intro to Music Theory','AP Music Theory'] },
-  { name:'Wellness', emoji:'🏃', color:'#4fb3a0', courses:['Health','Health II','Physical Education','Basic Weight Training & Conditioning','Intermediate Weight Training & Conditioning','Advanced Weight Training & Conditioning','Lifeguarding'] },
+  { name:'Wellness', emoji:'🏃', color:'#4fb3a0', courses:['Health','Health II','PE','Weight Training','Lifeguarding'] },
 ];
 // Older rows were written with the app's first names for a few classes.
 // They read as the sheet's name everywhere; sql/course_renames.sql fixes
@@ -963,11 +963,11 @@ function eighthNudgeHtml(){
   const e=eighthSlot();
   return `<div class="card" style="margin-bottom:12px;border-color:#f3dcb4;background:#fffaf1">
     <div style="font-weight:800">What do you have 8th period?</div><div class="tiny">So people know if you can meet ${minLabel(e.start)} to ${minLabel(e.end)}.</div>
-    <div class="chips" style="margin-top:10px">${[[RESOURCE,'📘 Resource'],[NO_CLASS,'🚪 No class'],['Class','📚 I have a class']].map(([v,l])=>`<button class="chip" onclick="saveEighth('${v}')">${l}</button>`).join('')}</div></div>`;
+    <div class="chips" style="margin-top:10px">${[[RESOURCE,'📘 Resource'],[NO_CLASS,'🚪 No class'],...GYM.flatMap(([g,e])=>['Day 1','Day 2'].map(x=>['Class',e+' '+g+' · '+x,g,x])),['Class','📚 I have a class']].map(([v,l,g,x])=>`<button class="chip" onclick="saveEighth('${v}','${g||''}','${x||''}')">${l}</button>`).join('')}</div></div>`;
 }
-function saveEighth(v){
+function saveEighth(v, gym, day){
   const plan=myPlan(); if(!plan) return;
-  sbFetch('/rest/v1/sl_availability?user_id=eq.'+A.user.id+'&note=like.'+encodeURIComponent(PLAN_NOTE+'*'), { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ note:PLAN_NOTE+JSON.stringify({ ...plan, eighth:v }) }) })
+  sbFetch('/rest/v1/sl_availability?user_id=eq.'+A.user.id+'&note=like.'+encodeURIComponent(PLAN_NOTE+'*'), { method:'PATCH', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ note:PLAN_NOTE+JSON.stringify({ ...plan, eighth:v, ...(gym ? { eighthGym:gym, eighthDay:day } : {}) }) }) })
     .then(loadData).then(()=>{ render(); toast('8th period saved'); }).catch(e=>toast(e.message));
 }
 function scheduleNudgeHtml(){
@@ -2541,11 +2541,11 @@ async function submitRequest(tid){
 // school day tutoring only happens when both people have study hall.
 // Periods from the school's published schedule (student handbook, 2018-19),
 // where 5th runs 11:30–1:05 with lunch inside it. How each lunch divides that
-// block is an estimate: a 30 minute lunch and 5 minutes to get to class.
+// block is an estimate: four 20 minute lunches with 5 minutes to get to class.
 const DEFAULT_BELL = {
   periods: [[1,490,535],[2,540,585],[3,590,635],[4,640,685],[5,690,785],[6,790,835],[7,840,885]],
-  lunches: [['A lunch',690,720],['B lunch',720,750],['C lunch',755,785]],
-  fifth: { 'A lunch':[[725,785]], 'B lunch':[[690,715],[755,785]], 'C lunch':[[690,750]] },
+  lunches: [['A lunch',690,710],['B lunch',715,735],['C lunch',740,760],['D lunch',765,785]],
+  fifth: { 'A lunch':[[715,785]], 'B lunch':[[690,710],[740,785]], 'C lunch':[[690,735],[765,785]], 'D lunch':[[690,760]] },
 };
 // When a period really meets for someone with this lunch. Only 5th moves.
 function periodParts(n, lunch){
@@ -2558,13 +2558,25 @@ const partsLabel = parts => parts.map(([a,b])=>minLabel(a)+' – '+minLabel(b)).
 // (the usual five minutes before the 8:10 bell).
 const EARLY = { start:435, end:485 };
 const STUDY = 'Study hall';
-// PE meets every other day after 9th grade: Day 1 or Day 2, with another
-// class (often study hall) in that period on the other day.
-const PE1 = 'PE · Day 1', PE2 = 'PE · Day 2';
-const PE_DAILY = 'Physical Education';   // every day, any grade
-const isPE = v => v===PE1 || v===PE2;
+// PE and Weight Training meet every other day: pick one, then Day 1 or Day 2,
+// with another class (often study hall) that period on the other day. 9th
+// graders can also have it every day. Kept as "PE · Day 1", or just "PE" for
+// every day; "PE · ?" means the day isn't picked yet.
+const GYM = [['PE','🏃'],['Weight Training','🏋️']];
+const gymOf = v => v==='Physical Education' ? 'PE' : (GYM.find(([g])=>v===g || String(v||'').startsWith(g+' · ')) || [''])[0];
+const gymDay = v => !gymOf(v) || /\?$/.test(v) ? '' : (/Day [12]$/.exec(v) || ['Every day'])[0];
+const isPE = v => /^Day/.test(gymDay(v));   // every other day
+const otherDay = v => gymDay(v)==='Day 1' ? 'Day 2' : 'Day 1';
+const gymOptions = v => GYM.map(([g,e])=>`<option value="${g} · ?" ${gymOf(v)===g?'selected':''}>${e} ${g}</option>`).join('');
+const dayRow = (label, day, set, daily) => `<div style="flex-basis:100%;display:flex;align-items:center;gap:6px;padding-left:78px"><span class="tiny" style="font-weight:800">Meets on:</span>
+        <select aria-label="${label}" onchange="${set}"><option value="" ${!day?'selected':''}>Day 1 or Day 2?</option>${['Day 1','Day 2'].concat(daily?['Every day']:[]).map(x=>`<option ${day===x?'selected':''}>${x}</option>`).join('')}</select></div>`;
+function setGymDay(n, day){
+  const p=S.schedDraft.periods, g=gymOf(p[n]);
+  p[n] = !day ? g+' · ?' : day==='Every day' ? g : g+' · '+day;
+  if(!isPE(p[n])) delete p[n+'b'];
+  render();
+}
 function myGradeLevel(){ return (S.setup && S.setup.grade) || S.me.grade || (A.profile && A.profile.grade_level) || null; }
-const peSplits = () => Number(myGradeLevel())!==9;
 function bell(){ const b=S.settings && S.settings.bell; return b && Array.isArray(b.periods) && b.periods.length ? b : DEFAULT_BELL; }
 applySessionSettings(null);   // here, once the bell schedule above exists
 const hhmm = m => String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
@@ -2602,7 +2614,7 @@ const slotShown = x => x.group==='8th period' ? !!A.user && !eighthBusy(A.user.i
 // the class kept when the name they typed is a real class.
 function scheduleDraft(){
   const plan=myPlan();
-  if(plan && plan.periods) return { periods:{ ...plan.periods }, lunch:plan.lunch||'', eighth:plan.eighth||'', early:plan.early||'', earlyDay:plan.earlyDay||'' };
+  if(plan && plan.periods) return { periods:{ ...plan.periods }, lunch:plan.lunch||'', eighth:plan.eighth||'', early:plan.early||'', earlyDay:plan.earlyDay||'', eighthGym:plan.eighthGym||'', eighthDay:plan.eighthDay||'' };
   const out={ periods:{}, lunch:'', eighth:'', early:'', earlyDay:'' }, old=mySchedule();
   bell().periods.forEach(([n,a,b])=>{
     const hit=old.find(o=>o.start<b && o.end>a);
@@ -2611,11 +2623,11 @@ function scheduleDraft(){
   return out;
 }
 // The classes in a schedule that go in the sidebar: no study halls.
-const scheduleCourses = d => [...new Set(Object.values((d&&d.periods)||{}).concat((d&&d.early)||[]).map(v=>isPE(v)?PE_DAILY:v))].filter(x=>x!==PE_DAILY && ALL_COURSES.includes(x));   // PE is not added to the sidebar
+const scheduleCourses = d => [...new Set(Object.values((d&&d.periods)||{}).concat((d&&d.early)||[]))].filter(x=>!gymOf(x) && ALL_COURSES.includes(x));   // PE and Weight Training are not added to the sidebar
 function classChoices(){
-  if(S.setup) return { mine:[], rest:DEPTS.map(d=>({ d, cs:d.courses.filter(x=>x!==PE_DAILY) })).filter(x=>x.cs.length) };   // first time: every class
-  const mine=(S.setup && S.setup.taking && S.setup.taking.length ? S.setup.taking : (S.myClasses||[])).filter(x=>ALL_COURSES.includes(x));
-  return { mine, rest: DEPTS.map(d=>({ d, cs:d.courses.filter(x=>!mine.includes(x)) })).filter(x=>x.cs.length) };
+  if(S.setup) return { mine:[], rest:DEPTS.map(d=>({ d, cs:d.courses.filter(x=>!gymOf(x)) })).filter(x=>x.cs.length) };   // first time: every class
+  const mine=(S.setup && S.setup.taking && S.setup.taking.length ? S.setup.taking : (S.myClasses||[])).filter(x=>!gymOf(x) && ALL_COURSES.includes(x));
+  return { mine, rest: DEPTS.map(d=>({ d, cs:d.courses.filter(x=>!gymOf(x) && !mine.includes(x)) })).filter(x=>x.cs.length) };
 }
 function scheduleEditorHtml(d){
   const B=bell(), { mine, rest }=classChoices();
@@ -2624,11 +2636,10 @@ function scheduleEditorHtml(d){
   const full = n => !mine.length || (d.full && d.full[n]);
   const opts = (v, n) => `<option value="" ${!v?'selected':''}>Pick a class…</option>
       <option value="${STUDY}" ${v===STUDY?'selected':''}>📗 Study hall</option>
-      <option value="${PE_DAILY}" ${v===PE_DAILY?'selected':''}>🏃 Physical Education</option>
-      ${peSplits() ? `<option value="${PE1}" ${v===PE1?'selected':''}>🏃 PE · Day 1</option><option value="${PE2}" ${v===PE2?'selected':''}>🏃 PE · Day 2</option>` : ''}
+      ${gymOptions(v)}
       ${mine.length ? `<optgroup label="Your classes">${mine.map(x=>`<option ${v===x?'selected':''}>${esc(x)}</option>`).join('')}</optgroup>` : ''}
       ${n!==undefined && full(n) ? rest.map(({d,cs})=>`<optgroup label="${d.emoji} ${esc(d.name)}">${cs.map(x=>`<option ${v===x?'selected':''}>${esc(x)}</option>`).join('')}</optgroup>`).join('')
-        : `${v && ALL_COURSES.includes(v) && !mine.includes(v) ? `<option selected>${esc(v)}</option>` : ''}<option value="__more">＋ Another class…</option>`}`;
+        : `${v && !gymOf(v) && ALL_COURSES.includes(v) && !mine.includes(v) ? `<option selected>${esc(v)}</option>` : ''}<option value="__more">＋ Another class…</option>`}`;
   return `<div class="card">
     <div style="margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid var(--line)"><div style="font-weight:800;font-size:14px;margin-bottom:6px">Which lunch do you have?</div>
       <div class="chips">${B.lunches.map(([name,a,b])=>`<button class="chip ${d.lunch===name?'dept':''}" style="${d.lunch===name?'background:var(--blue)':''}" onclick="S.schedDraft.lunch='${esc(name)}'; render()">${esc(name)} <span style="opacity:.75;font-weight:600">· ${minLabel(a)}–${minLabel(b)}</span></button>`).join('')}</div>
@@ -2637,36 +2648,37 @@ function scheduleEditorHtml(d){
     <div class="periodrow"><span class="pn">Early bird</span><span class="pt">${minLabel(EARLY.start)} – ${minLabel(EARLY.end)}</span>
       <select aria-label="Early bird" onchange="S.schedDraft.early=this.value; if(!this.value) S.schedDraft.earlyDay=''; render()">
         <option value="" ${!d.early?'selected':''}>No early bird</option>
-        <option value="${PE_DAILY}" ${d.early===PE_DAILY?'selected':''}>🏃 Physical Education</option>
-        ${mine.length ? `<optgroup label="Your classes">${mine.filter(x=>x!==PE_DAILY).map(x=>`<option ${d.early===x?'selected':''}>${esc(x)}</option>`).join('')}</optgroup>` : ''}
-        ${rest.map(({d:dep,cs})=>`<optgroup label="${dep.emoji} ${esc(dep.name)}">${cs.filter(x=>x!==PE_DAILY).map(x=>`<option ${d.early===x?'selected':''}>${esc(x)}</option>`).join('')}</optgroup>`).join('')}
+        ${GYM.map(([g,e])=>`<option value="${g}" ${gymOf(d.early)===g?'selected':''}>${e} ${g}</option>`).join('')}
       </select>
-      ${d.early ? `<div style="flex-basis:100%;display:flex;align-items:center;gap:6px;padding-left:78px"><span class="tiny" style="font-weight:800">Meets on:</span>
-        <select aria-label="Early bird day" onchange="S.schedDraft.earlyDay=this.value; render()"><option value="" ${!d.earlyDay?'selected':''}>Day 1 or Day 2?</option>${['Day 1','Day 2'].map(x=>`<option ${d.earlyDay===x?'selected':''}>${x}</option>`).join('')}</select></div>` : ''}</div>
+      ${d.early ? dayRow('Early bird day', d.earlyDay, 'S.schedDraft.earlyDay=this.value; render()') : ''}</div>
     ${B.periods.map(([n,a,b])=>{ const v=d.periods[n]||'', o=d.periods[n+'b']||STUDY; return `<div class="periodrow ${v===STUDY?'study':''}">
       <span class="pn">Period ${n}</span><span class="pt">${n===5 && !d.lunch ? 'Pick your lunch' : partsLabel(periodParts(n, d.lunch))}</span>
-      <select aria-label="Period ${n}" onchange="if(this.value==='__more'){ S.schedDraft.full=S.schedDraft.full||{}; S.schedDraft.full['${n}']=true; render(); return; } S.schedDraft.periods['${n}']=this.value; if(!isPE(this.value)) delete S.schedDraft.periods['${n}b']; render()">${opts(v, n)}</select>
-      ${isPE(v) ? `<div style="flex-basis:100%;display:flex;align-items:center;gap:6px;padding-left:78px"><span class="tiny" style="font-weight:800">${v===PE1?'Day 2':'Day 1'}:</span>
-        <select aria-label="Period ${n} on the other day" onchange="if(this.value==='__more'){ S.schedDraft.full=S.schedDraft.full||{}; S.schedDraft.full['${n}b']=true; render(); return; } S.schedDraft.periods['${n}b']=this.value; render()">${opts(o, n+'b').replace(/<option value="PE[^>]*>[^<]*<\/option>/g,'').replace(/<option value="Physical Education"[^>]*>[^<]*<\/option>/,'').replace('<option value="" selected>Pick a class…</option>','').replace('<option value="">Pick a class…</option>','')}</select></div>` : ''}
+      <select aria-label="Period ${n}" onchange="if(this.value==='__more'){ S.schedDraft.full=S.schedDraft.full||{}; S.schedDraft.full['${n}']=true; render(); return; } S.schedDraft.periods['${n}']=this.value; delete S.schedDraft.periods['${n}b']; render()">${opts(v, n)}</select>
+      ${gymOf(v) ? dayRow('Period '+n+' day', gymDay(v), `setGymDay(${n},this.value)`, Number(myGradeLevel())===9 || gymDay(v)==='Every day') : ''}
+      ${isPE(v) ? `<div style="flex-basis:100%;display:flex;align-items:center;gap:6px;padding-left:78px"><span class="tiny" style="font-weight:800">${otherDay(v)}:</span>
+        <select aria-label="Period ${n} on the other day" onchange="if(this.value==='__more'){ S.schedDraft.full=S.schedDraft.full||{}; S.schedDraft.full['${n}b']=true; render(); return; } S.schedDraft.periods['${n}b']=this.value; render()">${opts(o, n+'b').replace(gymOptions(o), GYM.filter(([g])=>g!==gymOf(v)).map(([g,e])=>`<option value="${g}" ${o===g?'selected':''}>${e} ${g}</option>`).join('')).replace('<option value="" >Pick a class…</option>','')}</select></div>` : ''}
     </div>`; }).join('')}
     ${(()=>{ const e=eighthSlot(), v=d.eighth||''; return `<div class="periodrow ${EIGHTH_OPEN.includes(v)?'study':''}">
       <span class="pn">Period 8</span><span class="pt">${minLabel(e.start)} – ${minLabel(e.end)}</span>
-      <select aria-label="Period 8" onchange="S.schedDraft.eighth=this.value; render()">
+      <select aria-label="Period 8" onchange="const g=gymOf(this.value); S.schedDraft.eighth=g?'Class':this.value; S.schedDraft.eighthGym=g; S.schedDraft.eighthDay=''; render()">
         <option value="" ${!v?'selected':''}>Pick one…</option>
         <option value="${RESOURCE}" ${v===RESOURCE?'selected':''}>📘 Resource</option>
         <option value="${NO_CLASS}" ${v===NO_CLASS?'selected':''}>🚪 No class</option>
-        <option value="Class" ${v==='Class'?'selected':''}>📚 I have a class</option>
-      </select></div>`; })()}
+        ${gymOptions(d.eighthGym)}
+        <option value="Class" ${v==='Class'&&!d.eighthGym?'selected':''}>📚 I have a class</option>
+      </select>${d.eighthGym ? dayRow('Period 8 day', d.eighthDay, 'S.schedDraft.eighthDay=this.value; render()') : ''}</div>`; })()}
     <div class="tiny" style="margin-top:6px">With <b>Resource</b> or <b>No class</b> 8th period, you can tutor or be tutored ${minLabel(eighthSlot().start).replace(/ PM$/,'')}–${minLabel(eighthSlot().end)} with someone who has one of those too.</div>
-    ${peSplits() ? '<div class="tiny" style="margin-top:6px">Have PE every other day? Pick <b>PE · Day 1</b> or <b>PE · Day 2</b>, then what you have that period on the other day.</div>' : ''}
   </div>`;
 }
 function scheduleProblem(d){
   if(!d.lunch) return 'Pick which lunch you have.';
   const miss=bell().periods.find(([n])=>!d.periods[n]);
   if(miss) return 'Pick a class or Study hall for Period '+miss[0]+'.';
+  const day=bell().periods.find(([n])=>gymOf(d.periods[n]) && !gymDay(d.periods[n]));
+  if(day) return 'Pick Day 1 or Day 2 for Period '+day[0]+'.';
   if(d.early && !d.earlyDay) return 'Pick Day 1 or Day 2 for early bird.';
   if(!d.eighth) return 'Pick what you have 8th period: Resource, No class, or a class.';
+  if(d.eighthGym && !d.eighthDay) return 'Pick Day 1 or Day 2 for Period 8.';
   return '';
 }
 // Class times for a schedule. 5th depends on the lunch.
@@ -2676,11 +2688,11 @@ function classSpans(d){
     const c=d.periods[n]; if(!c || c===STUDY) return;
     // PE alternates days and the app doesn't know which date is Day 1, so a PE
     // period stays blocked on both days.
-    const nm = isPE(c) ? c+' / '+(c===PE1?'Day 2: ':'Day 1: ')+(d.periods[n+'b']||STUDY) : c;
+    const nm = isPE(c) ? c+' / '+otherDay(c)+': '+(d.periods[n+'b']||STUDY) : c;
     periodParts(n, d.lunch).forEach(([x,y])=>out.push({ start:x, end:y, name:'Period '+n+' · '+nm }));
   });
   if(d.early) out.push({ start:EARLY.start, end:EARLY.end, name:'Early bird · '+d.early+(d.earlyDay?' · '+d.earlyDay:'') });   // both days: the app doesn't know which date is Day 1
-  if(d.eighth==='Class'){ const e=eighthSlot(); out.push({ start:e.start, end:e.end, name:'Period 8 · class' }); }
+  if(d.eighth==='Class'){ const e=eighthSlot(); out.push({ start:e.start, end:e.end, name:'Period 8 · '+(d.eighthGym ? d.eighthGym+' · '+d.eighthDay : 'class') }); }
   return out;
 }
 async function saveSchedule(d){
@@ -2689,15 +2701,15 @@ async function saveSchedule(d){
   const rows=[];
   classSpans(d).forEach(p=>{ for(let wd=1; wd<=5; wd++) rows.push({ user_id:me, kind:'unavailable', recurring:true, weekday:wd, start_min:p.start, end_min:p.end, note:CLASS_NOTE+p.name }); });
   // The picks themselves: Sunday 12:00–12:01 AM, never a tutoring time.
-  rows.push({ user_id:me, kind:'unavailable', recurring:true, weekday:0, start_min:0, end_min:1, note:PLAN_NOTE+JSON.stringify({ periods:d.periods, lunch:d.lunch, eighth:d.eighth||'', early:d.early||'', earlyDay:d.early ? d.earlyDay||'' : '' }) });
+  rows.push({ user_id:me, kind:'unavailable', recurring:true, weekday:0, start_min:0, end_min:1, note:PLAN_NOTE+JSON.stringify({ periods:d.periods, lunch:d.lunch, eighth:d.eighth||'', early:d.early||'', earlyDay:d.early ? d.earlyDay||'' : '', ...(d.eighthGym ? { eighthGym:d.eighthGym, eighthDay:d.eighthDay } : {}) }) });
   await sbFetch('/rest/v1/sl_availability', { method:'POST', headers:{ Prefer:'return=minimal' }, body:JSON.stringify(rows) });
 }
 function scheduleSummaryHtml(){
   const plan=myPlan(), B=bell();
   if(plan && plan.periods) return (plan.early ? `<div class="row" style="margin-bottom:6px"><span class="tiny" style="width:66px;font-weight:800">Early bird</span><span style="font-weight:700;font-size:14px">${esc(plan.early)}${plan.earlyDay?' · '+esc(plan.earlyDay):''}</span><span class="tiny" style="margin-left:auto">${minLabel(EARLY.start)} – ${minLabel(EARLY.end)}</span></div>` : '')
-    + B.periods.map(([n,a,b])=>{ const v=isPE(plan.periods[n]) ? plan.periods[n]+' · '+(plan.periods[n]===PE1?'Day 2: ':'Day 1: ')+(plan.periods[n+'b']||STUDY) : (plan.periods[n]||'—');
+    + B.periods.map(([n,a,b])=>{ const v=isPE(plan.periods[n]) ? plan.periods[n]+' · '+otherDay(plan.periods[n])+': '+(plan.periods[n+'b']||STUDY) : (gymOf(plan.periods[n]) || plan.periods[n] || '—');
       return `<div class="row" style="margin-bottom:6px"><span class="tiny" style="width:66px;font-weight:800">Period ${n}</span><span style="font-weight:700;font-size:14px;${v===STUDY?'color:#2e9b6a':''}">${esc(v)}</span><span class="tiny" style="margin-left:auto">${partsLabel(periodParts(n, plan.lunch))}</span></div>`; }).join('')
-    + (()=>{ const e=eighthSlot(), v=plan.eighth; return `<div class="row" style="margin-bottom:6px"><span class="tiny" style="width:66px;font-weight:800">Period 8</span><span style="font-weight:700;font-size:14px;${EIGHTH_OPEN.includes(v)?'color:#2e9b6a':''}">${v ? esc(v==='Class'?'A class':v) : '<span class="tiny">Not picked yet — Edit to add it</span>'}</span><span class="tiny" style="margin-left:auto">${minLabel(e.start)} – ${minLabel(e.end)}</span></div>`; })()
+    + (()=>{ const e=eighthSlot(), v=plan.eighth; return `<div class="row" style="margin-bottom:6px"><span class="tiny" style="width:66px;font-weight:800">Period 8</span><span style="font-weight:700;font-size:14px;${EIGHTH_OPEN.includes(v)?'color:#2e9b6a':''}">${v ? esc(v!=='Class' ? v : plan.eighthGym ? plan.eighthGym+' · '+plan.eighthDay : 'A class') : '<span class="tiny">Not picked yet — Edit to add it</span>'}</span><span class="tiny" style="margin-left:auto">${minLabel(e.start)} – ${minLabel(e.end)}</span></div>`; })()
     + (plan.lunch ? `<div class="row" style="margin-bottom:6px"><span class="tiny" style="width:66px;font-weight:800">Lunch</span><span style="font-weight:700;font-size:14px;color:#2e9b6a">${esc(plan.lunch)}</span></div>` : '');
   const p=mySchedule();
   return p.length ? p.map(x=>`<div class="row" style="margin-bottom:6px"><span style="font-weight:700;font-size:14px">${esc(x.name)}</span><span class="tiny" style="margin-left:auto">${minLabel(x.start)} – ${minLabel(x.end)}</span></div>`).join('')
@@ -3609,7 +3621,7 @@ function renderSetup(c){
         <div class="card"><div style="font-weight:800;font-size:14px">Any other classes?</div>
           <div class="tiny" style="margin:2px 0 10px">Add your 8th period class, or one you have next semester. Skip this if there are none.</div>
           ${extra.map(course=>`<div class="takenrow"><span class="nm">${courseEmoji(course)} ${esc(course)}</span><button class="mini" aria-label="Remove ${esc(course)}" onclick="setupToggleExtra('${esc(course)}')">✕</button></div>`).join('')}
-          ${addClass('Add a class', x=>inPlan.includes(x)||extra.includes(x), 'setupToggleExtra')}</div></div>
+          ${addClass('Add a class', x=>!!gymOf(x)||inPlan.includes(x)||extra.includes(x), 'setupToggleExtra')}</div></div>
       ${nav(1, 'Next', 'setupScheduleNext(this)', false)}`;
   } else if(step===3){
     const picked=Object.keys(st.taken);
@@ -3678,7 +3690,7 @@ async function syncTakenClaims(taken){
 }
 function setupScheduleNext(btn){
   const bad=scheduleProblem(S.schedDraft); if(bad){ A.setupMsg=bad; return render(); }
-  A.setupMsg=''; S.setup.sched={ periods:{ ...S.schedDraft.periods }, lunch:S.schedDraft.lunch, eighth:S.schedDraft.eighth, early:S.schedDraft.early, earlyDay:S.schedDraft.earlyDay };
+  A.setupMsg=''; S.setup.sched={ periods:{ ...S.schedDraft.periods }, lunch:S.schedDraft.lunch, eighth:S.schedDraft.eighth, early:S.schedDraft.early, earlyDay:S.schedDraft.earlyDay, eighthGym:S.schedDraft.eighthGym, eighthDay:S.schedDraft.eighthDay };
   S.setup.taking=[...new Set(scheduleCourses(S.schedDraft).concat(S.setup.extra||[]))];
   if(S.setup.only) return finishSetup(btn);
   S.setup.step=3; render();
