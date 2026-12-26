@@ -1722,7 +1722,7 @@ function renderCalendar(c){
     const anyBusy=myBlocks.some(b=>b.kind==='unavailable'), anyFree=myBlocks.some(b=>b.kind==='available');
     cells += `<div class="day ${d.getMonth()!==m?'out':''} ${k===today?'today':''} ${k===S.cal.open?'sel':''} ${allBusy?'busy':anyFree&&!anyBusy?'free':''}" role="button" tabindex="0" onclick="openDay('${k}')" onkeydown="if(event.key==='Enter')openDay('${k}')">
       <span class="n">${d.getDate()}</span>
-      <button class="plus" title="Add to ${esc(fmtDate(k))}" aria-label="Add to ${esc(fmtDate(k))}" onclick="event.stopPropagation(); openDay('${k}')">+</button>
+      ${isPast(k) ? '' : `<button class="plus" title="Add to ${esc(fmtDate(k))}" aria-label="Add to ${esc(fmtDate(k))}" onclick="event.stopPropagation(); openDay('${k}')">+</button>`}
       ${dayEntries(k).slice(0,3).map(e=>`<div class="ev ${e.kind==='busy'?'busyev':e.kind==='free'?'freeev':''}" style="--c:${e.color||'transparent'}">${esc(e.text)}</div>`).join('')}
       ${dayEntries(k).length>3?`<div class="more">+${dayEntries(k).length-3} more</div>`:''}
     </div>`;
@@ -1743,9 +1743,12 @@ function renderCalendar(c){
   `;
 }
 // One day, opened from its square: what's on it, and tabs to add more.
+// Past days can be looked at, not added to.
+const isPast = k => !!k && k<ymd(new Date());
+const PAST_MSG = 'That day has passed. Pick today or later.';
 function openDay(k, tab){
   S.cal.open=k; S.cal.sel=k; S.availForm=null; S.confirmCancel=null;
-  S.cal.tab = tab || 'pick';
+  S.cal.tab = isPast(k) ? 'see' : tab || 'pick';
   render();
 }
 function closeDay(){ S.cal.open=null; render(); }
@@ -1756,7 +1759,7 @@ function dayModalHtml(k){
   const canSchedule = S.me.isTutor && k>=ymd(new Date());
   const n=evs.length+blocks.length;
   const choices=[['see','👀','See this day', n ? n+' thing'+(n===1?'':'s')+' on it' : 'Nothing on it yet'],['event','📝','Add an event',isAdmin()?'A reminder on your own calendar':'Test, homework, study time']].concat(isAdmin()?[]:[['avail','🕒','Set availability','When you are free or busy']]).concat(canSchedule?[['tutor','🤝','Schedule tutoring','Book a session with a student']]:[]);
-  const t=S.cal.tab;
+  const t=isPast(k) ? 'see' : S.cal.tab;
   let body='';
   if(t==='pick'){
     body = `<div class="tiny" style="margin:-4px 0 10px;font-size:13px">What do you want to do?</div>
@@ -1771,7 +1774,7 @@ function dayModalHtml(k){
           <div style="min-width:0;flex:1"><div style="font-weight:800;font-size:13.5px">${esc(availLabel(b))}</div>${b.note?`<div class="tiny">${esc(b.note)}</div>`:''}${b.recurring?'<div class="tiny">Repeats weekly — removing it removes every week</div>':''}</div>
           <button class="del" title="Remove" style="border:none;background:none;color:var(--muted);cursor:pointer;font-size:16px" onclick="deleteAvail('${b.id}')">✕</button>
         </div>`).join('')
-      : `<div class="tiny" style="text-align:center;padding:10px">Nothing on this day yet.</div>`}
+      : `<div class="tiny" style="text-align:center;padding:10px">${isPast(k) ? 'Nothing was on this day.' : 'Nothing on this day yet.'}</div>`}
     </div>`;
   } else if(t==='event'){
     body = `<div class="card">
@@ -1799,7 +1802,7 @@ function dayModalHtml(k){
     <div class="dm" role="dialog" aria-label="${esc(fmtDate(k))}">
       <div class="dmhead"><h3>${esc(parseYmd(k).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}))}</h3>
         <button onclick="closeDay()" aria-label="Close">✕</button></div>
-      ${t==='pick' ? '' : `<button class="back" onclick="S.cal.tab='pick'; render()">‹ ${esc((choices.find(x=>x[0]===t)||[,,'Back'])[2])}</button>`}
+      ${t==='pick' || isPast(k) ? '' : `<button class="back" onclick="S.cal.tab='pick'; render()">‹ ${esc((choices.find(x=>x[0]===t)||[,,'Back'])[2])}</button>`}
       ${body}
     </div>
   </div>`;
@@ -1825,6 +1828,7 @@ function availFormHtml(sel){
 function toggleAvailDay(i){ const a=S.availForm.weekdays, k=a.indexOf(i); if(k<0) a.push(i); else a.splice(k,1); render(); }
 function addAvail(sel){
   const f=S.availForm, me=A.user.id;
+  if(isPast(sel)){ toast(PAST_MSG); return; }
   const start = f.allDay ? 0 : slotMin(f.start), end = f.allDay ? 1440 : slotMin(f.end);
   if(!f.allDay && (start===null || end===null || end<=start)){ toast('The end time needs to be after the start.'); return; }
   if(f.recurring && !f.weekdays.length){ toast('Pick at least one day of the week.'); return; }
@@ -1847,6 +1851,7 @@ function calMove(n){
 function addEvent(){
   const title=$('ev_title').value.trim();
   if(!title){ $('ev_title').focus(); return; }
+  if(isPast(S.cal.sel)){ toast(PAST_MSG); return; }
   const t=$('ev_time').value;
   const time = t ? new Date('2000-01-01T'+t).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}) : '';
   const ev={ id:uid(), user_id:A.user.id, date:S.cal.sel, time, title, kind:$('ev_kind').value, course:$('ev_course').value };
@@ -2319,6 +2324,7 @@ function manyDates(){
 const bothFree = (otherId, day, time) => (otherId===ANY || freeAt(otherId, day, time).free) && freeAt(A.user.id, day, time).free;
 function checkFree(tid){
   const day=$('rq_day')?.value, box=$('rq_free'), btn=$('rq_send'); if(!box) return;
+  if(isPast(tid!==ANY && reqMany() ? $('rq_start')?.value : day)){ box.innerHTML='<span style="color:#c23b5e;font-weight:800">✕ '+PAST_MSG+'</span>'; if(btn) btn.disabled=true; return; }
   if(tid===ANY){
     const p=anyPicks(), need = !pickedTimes().length ? 'Pick at least one time.' : !p.times.length ? 'You are busy or in class at every time ticked.' : !p.places.length ? 'Pick where to meet.' : p.stray.length ? 'Pick a place that works for '+p.stray.join(', ')+'.' : '';
     box.innerHTML = need ? `<span style="color:#c98b34;font-weight:800">${esc(need)}</span>` : '<span class="seen on">✓ Ready to send</span>';
@@ -2514,6 +2520,7 @@ async function submitRequest(tid){
   if(all.length && !times.length){ toast('One of you is busy at every time ticked.'); return; }
   const time = times.join(OPTION_SEP) || 'Tutor picks';
   const dates = many ? manyDates().filter(k=>bothFree(tid,k,times[0])) : [date];
+  if(dates.some(isPast)){ toast(PAST_MSG); return; }
   if(many && !dates.length){ toast('Pick days the tutor is free.'); return; }
   const location = pickedPlaces().join(OPTION_SEP);
   const fmt = 'In person';
@@ -2762,6 +2769,7 @@ function renderSchedule(c){
 function checkClash(){
   const day=$('sc_day')?.value, time=$('sc_time')?.value, box=$('sc_clash'); if(!box) return;
   const sid=$('sc_student')?.value, btn=$('sc_send');
+  if(isPast(day)){ box.innerHTML='<span style="color:#c23b5e;font-weight:800">✕ '+PAST_MSG+'</span>'; if(btn) btn.disabled=true; return; }
   const me=freeAt(A.user.id, day, time), them=sid ? freeAt(sid, day, time) : { free:true };
   if(btn) btn.disabled = !sid || !me.free || !them.free;
   if(!me.free){ box.innerHTML='<span style="color:#c23b5e;font-weight:800">✕ You are '+esc(me.why.replace(/^unavailable/,'busy'))+'.</span>'; return; }
@@ -2774,6 +2782,7 @@ async function sendSchedule(){
   const studentId=sel.value, alias=sel.options[sel.selectedIndex].text;
   const date=$('sc_day').value;
   if(!date){ toast('Pick a day.'); return; }
+  if(isPast(date)){ toast(PAST_MSG); return; }
   if(!bothFree(studentId, date, $('sc_time').value)){ toast('One of you is in class or busy then.'); return; }
   const fmt='In person';
   const locBase=$('rq_loc')?.value||'', locD=($('rq_locd')?.value||'').trim();
@@ -2829,6 +2838,7 @@ function renderRetime(c){
 function checkRetime(){
   const r=findReq(S.overlay.id), o=otherSide(r), day=$('rt_day').value, time=$('rt_time').value, box=$('rt_ok'), btn=$('rt_send');
   const me=freeAt(A.user.id, day, time), them=freeAt(o.id, day, time);
+  if(!day || isPast(day)){ box.innerHTML='<span style="color:#c23b5e;font-weight:800">✕ '+(day ? PAST_MSG : 'Pick a day.')+'</span>'; btn.disabled=true; return; }
   box.innerHTML = !me.free ? '<span style="color:#c23b5e;font-weight:800">✕ You are '+esc(me.why.replace(/^unavailable/,'busy'))+'.</span>'
     : !them.free ? '<span style="color:#c23b5e;font-weight:800">✕ '+esc(o.alias)+' is '+esc(them.why.replace(/^unavailable/,'busy'))+'.</span>'
     : '<span class="seen on">✓ You are both free then</span>';
@@ -2836,6 +2846,7 @@ function checkRetime(){
 }
 async function sendRetime(){
   const r=findReq(S.overlay.id), o=otherSide(r), date=$('rt_day').value, time=$('rt_time').value, msg=$('rt_msg').value.trim();
+  if(!date || isPast(date)){ toast(date ? PAST_MSG : 'Pick a day.'); return; }
   if(!bothFree(o.id, date, time)){ toast('One of you is in class or busy then.'); return; }
   const btn=$('rt_send'); btn.disabled=true; btn.textContent='Sending…';
   try{
