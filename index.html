@@ -3524,7 +3524,7 @@ async function syncTakenClaims(taken){
 }
 function setupScheduleNext(){
   const bad=scheduleProblem(S.schedDraft); if(bad){ A.setupMsg=bad; return render(); }
-  A.setupMsg=''; S.setup.sched={ periods:{ ...S.schedDraft.periods }, lunch:S.schedDraft.lunch }; S.setup.step=5; render();
+  A.setupMsg=''; S.setup.sched={ periods:{ ...S.schedDraft.periods }, lunch:S.schedDraft.lunch, eighth:S.schedDraft.eighth }; S.setup.step=5; render();
 }
 function setupToggleTaking(course){ const a=S.setup.taking, i=a.indexOf(course); if(i<0) a.push(course); else a.splice(i,1); render(); }
 function setupToggleTaken(course){ const t=S.setup.taken; if(t[course]){ delete t[course]; S.setup.tutorPick=S.setup.tutorPick.filter(x=>x!==course); } else t[course]={ grade:DEF_GRADE, year:defaultTaken() }; render(); }
