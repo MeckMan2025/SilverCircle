@@ -738,6 +738,7 @@ function notifItems(){
     if(r.status==='accepted') out.push({ key:'req:'+r.id+':accepted', at:when(r), ic:'✅', t:(r.student_alias||'A student')+' confirmed '+r.course, s:fmtDate(r.date)+(r.time?' · '+r.time:''), go:()=>go('tutoring') });
     if(r.status==='cancelled') out.push({ key:'req:'+r.id+':cancelled', at:when(r), ic:'✕', t:r.course+' with '+(r.student_alias||'a student')+' cancelled', s:fmtDate(r.date), go:()=>go('tutoring') });
   });
+  openForMe().forEach(r=>out.push({ key:'open:'+r.id, at:r.created_at, ic:'🙋', t:'Open request: '+r.course, s:fmtDate(r.date)+' · '+splitOptions(r.time).join(' or '), go:()=>{ S.mode='tutor'; go('tutoring'); } }));
   // Replies to my posts
   const mine=new Set((S.posts||[]).filter(p=>p.author_id===me).map(p=>p.id));
   (S.posts||[]).filter(p=>p.parent_id && mine.has(p.parent_id) && p.author_id!==me && p.created_at>cut)
@@ -781,7 +782,7 @@ function toggleNotifs(open){ S.notifOpen = open===undefined ? !S.notifOpen : ope
 function notifOpen(i){ const n=notifItems()[i]; if(!n) return; const seen=notifSeen(); seen[n.key]=Date.now(); try { localStorage.setItem(NOTIF_LS, JSON.stringify(seen)); } catch {} S.notifOpen=false; n.go(); }
 
 function incomingCount(){
-  return S.incoming.filter(r=>r.status==='pending').length;
+  return S.incoming.filter(r=>r.status==='pending').length + openForMe().length;
 }
 
 // The sidebar: Home Screen, your Classes (a group, like boards in ETS), Calendar.
@@ -930,7 +931,7 @@ function setGrade(g){ S.me.grade=g; render(); sbFetch('/rest/v1/sl_profiles?id=e
 function privacyHtml(){
   const p=(t,b)=>`<div class="sectlabel" style="margin-top:14px">${t}</div><div class="card" style="font-size:14px;line-height:1.5">${b}</div>`;
   return p('What we keep','Your name, email, grade level, classes, the times you are free or busy, and your tutoring sessions. We do not ask for or keep letter grades.')
-    + p('What other students see','Your alias, grade level, classes, a line about you if you write one, and when you are free or busy. Not your real name or email. The person you have a session with sees that session.')
+    + p('What other students see','Your alias, grade level, classes, a line about you if you write one, and when you are free or busy. Not your real name or email. The person you have a session with sees that session. If you ask for any tutor, every tutor of that class sees your alias, topic, note, day, times and place until one takes it.')
     + p('What the student board sees','Members\u2019 real names and emails, and the list of tutoring sessions, including the topic and any note. The board can also add and remove students, correct their name, grade or email, choose who is on the board, and make a one-time code for a student who needs a new password. It never sees a password.')
     + p('What school administrators see','The same as the board, plus who is waiting to be cleared to tutor, and any messages or check-ins from before those were turned off.')
     + p('Who runs the database','Whoever holds the database account can see everything stored. The data sits with Supabase, an outside company that hosts it.')
@@ -946,7 +947,7 @@ function renderHelp(c){
     ${q('Tutor or Tutee?', 'You see the side you picked in setup. If you picked both, switch with the tabs at the top of the sidebar: Tutee is for classes you want help in, Tutor is for classes you can teach. To change your pick, open Settings and press Change.')}
     ${q('Adding classes', 'Press ＋ Add class under Classes in the sidebar and tap every class that applies. Classes you have already taken are set in Setup (Settings → Redo setup); you can only tutor those.')}
     ${q('Inside a class', 'On the Tutee side a class shows its Tutors: people who can help you. On the Tutor side it shows Tutees: students taking the class, whom you can offer help to. '+(ON.materials ? 'Materials is for shared links and notes. ' : '')+(CHAT_ON ? 'and Community is the class board.' : 'and Community, the class board, is coming soon.'))}
-    ${q('Getting help', 'Open a class to see its tutors, then send a request, or accept an offer a tutor sends you. Once it is confirmed, it shows up on your calendar and home screen.')}
+    ${q('Getting help', 'Open a class to see its tutors, then send one a request, or press Request under Any tutor and the first tutor of that class to take it helps you. You can also accept an offer a tutor sends you. Once it is confirmed, it shows up on your calendar and home screen.')}
     ${q('Privacy', 'Other students see your alias, not your real name or email. The student board and school administrators can see your name. The full list is under Privacy in the ⋮ menu.')}
     ${q('Availability', 'On the Calendar, mark yourself available or unavailable for one day or every week, all day or between two times, and remove any entry whenever you like. Unavailable always wins: students cannot request a tutor for a time they have blocked, and the tutor filter can show only who is free at a given day and time.')}
     ${ON.grades ? q('Verified grades', 'When you become a tutor, the grades you claim go to a school administrator, who checks them against your records. Verified grades show a ✓ on your tutor card.') : q('Cleared to tutor', 'When you ask to tutor a class, the school decides whether to clear you for it. Cleared classes show a ✓ on your tutor card. SilverCircle does not ask for your grades.')}
@@ -996,10 +997,11 @@ function yourClassesHtml(){
     const live = reqs.filter(x=>x.status!=='done').sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'))[0];
     const mineT = live || reqs.sort((a,b)=>(b.date||'').localeCompare(a.date||''))[0];
     const n = tutorsFor(cs).length, posts = newPostCount(cs);
-    const status = live ? `<span style="${live.status==='accepted'?'color:#2e9b6a':'color:#c98b34'}">${live.status==='accepted' ? 'Session '+esc(dayWord(live.date))+' ✓' : STATUS_WORD[live.status]}</span>` : '';
+    const status = live ? `<span style="${live.status==='accepted'?'color:#2e9b6a':'color:#c98b34'}">${live.status==='accepted' ? 'Session '+esc(dayWord(live.date))+' ✓' : STATUS_WORD[live.status]}</span>` : myOpen(cs).some(r=>r.date>=ymd(new Date())) ? '<span style="color:#c98b34">Waiting for any tutor</span>' : '';
     const btn = mineT
       ? `<button class="btn sm" onclick="event.stopPropagation(); openView({type:'chat', id:'${mineT.id}'})">${CHAT_ON ? '💬 Message '+esc(mineT.tutor_alias||'tutor') : '📋 Session details'}</button>`
       : n ? `<button class="btn sm green" onclick="event.stopPropagation(); openClass('${esc(cs)}')">Find a tutor</button>`
+      : S.openReady && !myOpen(cs).length ? `<button class="btn sm green" onclick="event.stopPropagation(); askAny('${esc(cs)}')">Request any tutor</button>`
       : `<button class="btn sm ghost" disabled>No tutors yet</button>`;
     return `<div class="ccard" style="--c:${courseColor(cs)}" onclick="openClass('${esc(cs)}')">
       <div class="nm">${esc(cs)}</div>
@@ -1167,6 +1169,81 @@ const STATUS_WORD = { pending:'Waiting for tutor', offered:'Tutor offered to hel
 
 // ---- the student view: next session, requests, classes, community, one big button ----
 // "Help needed now": one line, one class, and tutors of that class see it first.
+/* -------- ANY TUTOR -------- */
+// A request with no tutor named. Every tutor of the class sees it, and the
+// first to take it gets the session. Stored in sl_open_requests until then.
+const ANY='__any__';
+const myOpen = course => (S.openReqs||[]).filter(r=>r.student_id===A.user.id && (!course || r.course===course));
+const openForMe = () => !S.me.isTutor ? [] : (S.openReqs||[]).filter(r=>r.student_id!==A.user.id && S.tutorClasses.includes(r.course) && r.date>=ymd(new Date())).sort((a,b)=>a.date.localeCompare(b.date));
+const openWhen = r => `<div style="font-size:13px;margin-top:8px;line-height:1.6">🗓️ <b>${esc(fmtDate(r.date))}</b><br>🕒 ${esc(splitOptions(r.time).join(' or '))}<br>📍 ${esc(splitOptions(r.location).join(' or '))}</div>`;
+function openRequestsHtml(){
+  const list=openForMe(); if(!list.length) return '';
+  return `<div class="sectlabel">Open requests · first tutor to take it (${list.length})</div>${list.map(r=>{
+    const free=splitOptions(r.time).some(x=>bothFree(r.student_id, r.date, x));
+    return `<div class="card"><div class="row"><div class="avatar" style="background:${courseColor(r.course)}">${courseEmoji(r.course)}</div>
+        <div style="min-width:0;flex:1"><div style="font-weight:800">${esc(r.course)}</div><div class="tiny">${esc(r.student_alias)}${r.topic ? ' · '+esc(r.topic) : ''}</div></div></div>
+      ${openWhen(r)}${r.note ? `<div style="font-size:13px;margin-top:8px;color:#555">${esc(r.note)}</div>` : ''}
+      <button class="btn sm green" style="margin-top:10px;width:100%" ${free?'':'disabled'} onclick="takeOpen('${r.id}')">${free ? "I'll take it" : 'You are busy then'}</button></div>`; }).join('')}`;
+}
+function myOpenHtml(course){
+  const list=myOpen(course); if(!list.length) return '';
+  return list.map(r=>{ const old=r.date<ymd(new Date());
+    return `<div class="card"><div class="row"><div class="avatar" style="background:${courseColor(r.course)}">${courseEmoji(r.course)}</div>
+      <div style="min-width:0;flex:1"><div style="font-weight:800">${esc(r.course)}</div><div class="tiny">${old ? 'Nobody took this in time. Ask again with a new day.' : 'Waiting for any tutor'}${r.topic ? ' · '+esc(r.topic) : ''}</div></div>
+      <button class="btn sm gray" onclick="dropOpen('${r.id}')">${old ? 'Remove' : 'Cancel'}</button></div>${openWhen(r)}</div>`; }).join('');
+}
+function askAny(course){ pick.times.clear(); pick.places.clear(); pick.otherText=''; openView({ type:'askAny', course:course||'' }); }
+function renderAskAny(c){
+  const o=S.overlay, mine=[...new Set([...(o.course?[o.course]:[]), ...S.myClasses])];
+  pickerTutor=ANY;
+  c.innerHTML=`
+    <button class="back" onclick="closeView()">‹ Back</button>
+    <h2 class="title">Request any tutor</h2>
+    <div class="lead">Every tutor of the class sees it. The first one to take it is your tutor.</div>
+    <div class="card">
+      <div class="field"><label>Class</label><select id="rq_course">${mine.map(x=>`<option ${x===o.course?'selected':''}>${esc(x)}</option>`).join('')}</select></div>
+      <div class="field"><label>Topic</label><input id="rq_topic" maxlength="120" placeholder="e.g. Migration models"></div>
+      <div class="field"><label>What do you need help with?</label><textarea id="rq_desc" rows="2" maxlength="500" placeholder="A sentence or two…"></textarea></div>
+      <div class="field" style="margin:0"><label>Day</label><input id="rq_day" type="date" value="${ymd(addDays(new Date(),1))}" min="${ymd(new Date())}" onchange="pickToggle('times','__none__')"></div>
+      <div id="rq_pick">${pickerHtml()}</div>
+      <div id="rq_free" class="tiny" style="margin-top:8px"></div>
+    </div>
+    <div style="margin-top:14px"><button class="btn" id="rq_send" onclick="sendAny()">Send to all tutors of this class</button></div>
+    <p class="tiny" style="text-align:center;margin-top:10px">🔒 Tutors see your alias, not your real name.</p>`;
+  checkFree(ANY);
+}
+// Ticked times I am free for, and places that fit at least one of them.
+function anyPicks(){
+  const day=$('rq_day')?.value, times=pickedTimes().filter(x=>freeAt(A.user.id, day, x).free);
+  const places=pickedPlaces().filter(pl=>times.some(x=>placeFits(pl, slotByLabel(x))));
+  return { day, times, places, stray: times.filter(x=>!places.some(pl=>placeFits(pl, slotByLabel(x)))) };
+}
+async function sendAny(){
+  const course=$('rq_course').value, p=anyPicks();
+  if(!course) return toast('Add a class first.');
+  if(!p.day || p.day<ymd(new Date())) return toast('Pick a day that has not passed.');
+  if(!p.times.length || !p.places.length || p.stray.length) return checkFree(ANY);
+  const btn=$('rq_send'); btn.disabled=true; btn.textContent='Sending…';
+  try{
+    // One open request per class: a new one replaces the old.
+    for(const r of myOpen(course)) await sbFetch('/rest/v1/sl_open_requests?id=eq.'+r.id, { method:'DELETE', headers:{ Prefer:'return=minimal' } });
+    await sbFetch('/rest/v1/sl_open_requests', { method:'POST', headers:{ Prefer:'return=minimal' }, body:JSON.stringify({ student_id:A.user.id, course, topic:$('rq_topic').value.trim(), note:$('rq_desc').value.trim(), date:p.day, time:p.times.join(OPTION_SEP), location:p.places.join(OPTION_SEP) }) });
+    await loadData(); closeView(); go('tutoring'); toast('Sent to every '+course+' tutor');
+  }catch(e){ toast(e.message); btn.disabled=false; btn.textContent='Send to all tutors of this class'; }
+}
+function dropOpen(id){
+  sbFetch('/rest/v1/sl_open_requests?id=eq.'+id, { method:'DELETE', headers:{ Prefer:'return=minimal' } }).then(loadData).then(()=>{ render(); toast('Request removed'); }).catch(e=>toast(e.message));
+}
+function takeOpen(id){
+  const r=(S.openReqs||[]).find(x=>x.id===id); if(!r) return;
+  if(needsPick(r)) return openView({ type:'pickSlot', id, open:true });
+  finishTake(r, r.time, r.location);
+}
+function finishTake(r, time, location){
+  return sbFetch('/rest/v1/rpc/sl_take_open_request', { method:'POST', body:JSON.stringify({ p_id:r.id, p_time:time, p_location:location, p_minutes:slotMinutes(time) }) })
+    .then(loadData).then(()=>{ render(); toast('Session confirmed with '+r.student_alias+' ✅'); })
+    .catch(e=>{ toast(e.message); loadData().then(render).catch(()=>{}); });
+}
 function helpNowHtml(){
   if(!CHAT_ON) return '';
   const mine = ALL_COURSES.filter(x=>S.myClasses.includes(x));
@@ -1206,6 +1283,8 @@ function tutorDashboard(){
     </div>
 
     ${inc.length ? `<div class="sectlabel">New requests — your call (${inc.length})</div>${homeRequestsHtml(inc)}` : ''}
+
+    ${openRequestsHtml()}
 
     ${helpWantedHtml()}
 
@@ -1864,6 +1943,7 @@ function tutorsHtml(course){
       ${active || f.sort ? `<button class="btn ghost sm" style="margin-top:10px" onclick="S.overlay.filter={};render()">Clear filters</button>` : ''}
     </div>` : ''}
     <div style="height:8px"></div>
+    ${isAdmin() || !S.openReady ? '' : myOpenHtml(course) || `<div class="card row"><div style="flex:1;min-width:0"><div style="font-weight:800">🙋 Any tutor</div><div class="tiny">Ask every ${esc(course)} tutor at once. The first to take it helps you.</div></div><button class="btn sm green" onclick="askAny('${esc(course)}')">Request</button></div>`}
     ${tutors.length ? tutors.map(t=>tutorCard(t,course)).join('') : `<div class="empty"><div class="em">🔍</div>${all.length ? 'No tutors match — try loosening the filters.' : 'No tutors for this class yet. '+(CHAT_ON ? 'Ask on the Community tab, or check back soon.' : 'Check back soon.')}</div>`}`;
 }
 
@@ -2235,9 +2315,15 @@ function manyDates(){
 }
 // Is the tutor free at the day and time picked? Blocks Send when not.
 // Both people have to be out of class and not busy.
-const bothFree = (otherId, day, time) => freeAt(otherId, day, time).free && freeAt(A.user.id, day, time).free;
+const bothFree = (otherId, day, time) => (otherId===ANY || freeAt(otherId, day, time).free) && freeAt(A.user.id, day, time).free;
 function checkFree(tid){
   const day=$('rq_day')?.value, box=$('rq_free'), btn=$('rq_send'); if(!box) return;
+  if(tid===ANY){
+    const p=anyPicks(), need = !pickedTimes().length ? 'Pick at least one time.' : !p.times.length ? 'You are busy or in class at every time ticked.' : !p.places.length ? 'Pick where to meet.' : p.stray.length ? 'Pick a place that works for '+p.stray.join(', ')+'.' : '';
+    box.innerHTML = need ? `<span style="color:#c98b34;font-weight:800">${esc(need)}</span>` : '<span class="seen on">✓ Ready to send</span>';
+    if(btn) btn.disabled=!!need;
+    return;
+  }
   const times=pickedTimes();
   if(reqMany()){
     const dates=manyDates(), time=times[0];
@@ -2311,11 +2397,11 @@ function pickerHtml(){
   [...pick.places].forEach(pl=>{ if(!places.includes(pl)) pick.places.delete(pl); });
   const chip=(on,label,fn,extra='')=>`<button class="chip ${on?'dept':''}" style="${on?'background:var(--blue)':''}" onclick="${fn}">${on?'✓ ':''}${esc(label)}${extra}</button>`;
   return `
-    <div class="field" style="margin-top:12px"><label>When works for you? <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:600">Tick any that work, or none and the tutor picks.</span></label>
+    <div class="field" style="margin-top:12px"><label>When works for you? <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:600">${pickerTutor===ANY ? 'Tick every time that works.' : 'Tick any that work, or none and the tutor picks.'}</span></label>
       ${SLOT_GROUPS.filter(g=>SESSION_SLOTS.some(x=>x.group===g && slotShown(x))).map(g=>`<div class="tiny" style="margin:6px 0 4px;font-weight:800">${g}${g==='After school'?' <span style="font-weight:600">· one hour, off campus</span>':g==='Study hall'?' <span style="font-weight:600">· only when you both have one</span>':g==='8th period'?' <span style="font-weight:600">· when neither of you has a class then</span>':''}</div>
         <div class="chips">${SESSION_SLOTS.filter(x=>x.group===g && slotShown(x)).map(x=>{ const r=pickerFree(x.label); return chip(pick.times.has(x.label), x.label, `pickToggle('times','${x.label}')`, r===null?'':r?'':' <span style="color:#c23b5e">busy</span>'); }).join('')}</div>`).join('')}
     </div>
-    <div class="field" style="margin-bottom:0"><label>Where? <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:600">${chosen.length ? 'Tick any.' : 'Pick a time first, or leave it to the tutor.'}</span></label>
+    <div class="field" style="margin-bottom:0"><label>Where? <span class="tiny" style="text-transform:none;letter-spacing:0;font-weight:600">${chosen.length ? 'Tick any.' : pickerTutor===ANY ? 'Pick a time first.' : 'Pick a time first, or leave it to the tutor.'}</span></label>
       <div class="chips">${places.map(pl=>chip(pick.places.has(pl), pl, `pickToggle('places','${pl}')`)).join('')}</div>
       ${pick.places.has('Other') ? `<input id="rq_locd" placeholder="Where exactly?" value="${esc(pick.otherText||'')}" oninput="pick.otherText=this.value" style="margin-top:8px">` : ''}
       ${pick.places.has(VIBRANT) ? vibrantNote() : ''}
@@ -2933,7 +3019,7 @@ function renderTutoring(c){
   // from the other side still shows, so no session is ever hidden.
   const two=bothSides(), T=S.mode==='tutor';
   const incoming = T || !two ? S.incoming : [], requests = !T || !two ? S.myRequests : [];
-  const waiting = !two ? 0 : T ? S.myRequests.filter(r=>r.status==='offered').length : S.incoming.filter(r=>r.status==='pending').length;
+  const waiting = !two ? 0 : T ? S.myRequests.filter(r=>r.status==='offered').length : S.incoming.filter(r=>r.status==='pending').length + openForMe().length;
   const ratedIds=new Set((S.ratings||[]).map(r=>r.request_id));
   const rateBtn = r => ON.ratings && r.status==='done' && r.student_id===A.user.id && !ratedIds.has(r.id) ? `<button class="btn ghost sm" style="margin-left:auto" onclick="openView({type:'rate', id:'${r.id}'})">⭐ Rate</button>` : '';
   const inc = incoming.filter(r=>r.status==='pending');
@@ -2947,6 +3033,9 @@ function renderTutoring(c){
     <div class="lead">Your requests and sessions.</div>
     ${waiting ? `<div class="card row" style="cursor:pointer;border-color:#f3dcb4;background:#fffaf1" onclick="setMode('${T?'tutee':'tutor'}')"><div style="flex:1;font-weight:800">${waiting} waiting on your ${T?'Tutee':'Tutor'} side</div><div style="color:var(--muted)">›</div></div>` : ''}
     ${ratePromptHtml()}
+    ${(!T || !two) && sideOn('tutee') && S.openReady ? `<button class="btn" style="margin-bottom:6px" onclick="askAny('')">🙋 Request any tutor</button>` : ''}
+    ${(!T || !two) && myOpen().length ? `<div class="sectlabel">Waiting for any tutor</div>${myOpenHtml()}` : ''}
+    ${T ? openRequestsHtml() : ''}
     ${T && S.me.isTutor ? `<button class="btn" style="margin-bottom:6px" onclick="openView({type:'schedule'})">📅 Schedule a session with a student</button>` : ''}
 
     ${incoming.filter(r=>r.status==='offered').length ? `<div class="sectlabel">Waiting on the student</div>
@@ -3049,7 +3138,7 @@ function respondRequest(id, accept){
 // A request with several times or places (or none) is settled by the tutor.
 const needsPick = r => splitOptions(r.time).length!==1 || !slotByLabel(splitOptions(r.time)[0]) || splitOptions(r.location).length!==1;
 function renderPickSlot(c){
-  const r=findReq(S.overlay.id); if(!r){ closeView(); return; }
+  const r=S.overlay.open ? (S.openReqs||[]).find(x=>x.id===S.overlay.id) : findReq(S.overlay.id); if(!r){ closeView(); return; }
   const times = splitOptions(r.time).filter(slotByLabel); const anyTime = !times.length;
   const slots = anyTime ? SESSION_SLOTS : SESSION_SLOTS.filter(x=>times.includes(x.label));
   const st = S.overlay.pickSlot = S.overlay.pickSlot || { time: (slots.find(x=>bothFree(r.student_id, r.date, x.label))||slots[0]||{}).label, place:'' };
@@ -3066,13 +3155,19 @@ function renderPickSlot(c){
       <div class="field"><label>Time</label><div class="chips">${slots.map(x=>{ const ok=bothFree(r.student_id, r.date, x.label);
         return `<button class="chip ${st.time===x.label?'dept':''}" style="${st.time===x.label?'background:var(--blue)':''}" onclick="S.overlay.pickSlot.time='${x.label}';render()">${x.group} · ${x.label}${ok?'':' <span style=\"color:#c23b5e\">busy</span>'}</button>`; }).join('')}</div></div>
       <div class="field" style="margin-bottom:0"><label>Where</label><div class="chips">${places.map(pl=>`<button class="chip ${st.place===pl?'dept':''}" style="${st.place===pl?'background:var(--blue)':''}" onclick="S.overlay.pickSlot.place='${esc(pl)}';render()">${esc(pl)}</button>`).join('') || '<span class="tiny">No place fits that time.</span>'}</div>
-        ${st.place==='Other' ? `<input id="ps_other" placeholder="Where exactly?" style="margin-top:8px">` : ''}
+        ${st.place==='Other' && !S.overlay.open ? `<input id="ps_other" placeholder="Where exactly?" style="margin-top:8px">` : ''}
         ${st.place.startsWith(VIBRANT) ? vibrantNote() : ''}</div>
     </div>
     <div style="margin-top:14px"><button class="btn" ${st.time && st.place ? '' : 'disabled'} onclick="confirmPick('${r.id}')">Confirm ${batch.length>1 ? 'all '+batch.length+' sessions' : 'session'}</button></div>`;
 }
 function confirmPick(id){
-  const r=findReq(id), st=S.overlay.pickSlot; if(!r||!st) return;
+  const st=S.overlay.pickSlot;
+  if(S.overlay.open){
+    const o=(S.openReqs||[]).find(x=>x.id===id); if(!o||!st) return;
+    if(!bothFree(o.student_id, o.date, st.time)) return toast('One of you is busy then.');
+    closeView(); return finishTake(o, st.time, st.place);
+  }
+  const r=findReq(id); if(!r||!st) return;
   const other=($('ps_other')?.value||'').trim();
   const place = st.place==='Other' && other ? 'Other · '+other : st.place;
   const batch=(S.overlay.ids||[id]).map(findReq).filter(Boolean);
@@ -4188,6 +4283,7 @@ function renderOverlay(c){
   if(o.type==='retime') return renderRetime(c);
   if(o.type==='chat') return renderChat(c);
   if(o.type==='adminDay') return renderAdminDay(c);
+  if(o.type==='askAny') return renderAskAny(c);
   if(o.type==='pickSlot') return renderPickSlot(c);
   if(o.type==='rate') return renderRate(c);
   if(o.type==='checkin') return renderCheckin(c);
@@ -4627,7 +4723,7 @@ async function loadData(){
   if(!A.user) return;
   const me = A.user.id;
   if(dataLoaded) { try { await loadProfile(); } catch(e) {} }   // background refreshes pick up profile changes too
-  let [classes, tcourses, reqs, events, tutors, posts, myGrades, pendingGrades, materials, roster, presence, people, allReqs, inbox, settings, groups, groupMembers, ratings, reports, allGrades, avail, checkins, helpWanted] = await Promise.all([
+  let [classes, tcourses, reqs, events, tutors, posts, myGrades, pendingGrades, materials, roster, presence, people, allReqs, inbox, settings, groups, groupMembers, ratings, reports, allGrades, avail, checkins, helpWanted, openReqs] = await Promise.all([
     sbFetch('/rest/v1/sl_student_classes?select=course&user_id=eq.'+me+'&order=created_at'),
     sbFetch('/rest/v1/sl_tutor_courses?select=course,grade,year,availability&user_id=eq.'+me+'&order=created_at'),
     sbFetch('/rest/v1/sl_requests?select=*&or=(student_id.eq.'+me+',tutor_id.eq.'+me+')&order=created_at.desc'),
@@ -4652,6 +4748,7 @@ async function loadData(){
     // Your own check-ins (to know when to ask again); administrators read the last two weeks.
     !ON.checkins ? Promise.resolve([]) : sbFetch('/rest/v1/sl_checkins?select=*'+(isAdmin() ? '&created_at=gte.'+encodeURIComponent(new Date(Date.now()-14*86400000).toISOString()) : '&user_id=eq.'+me)+'&order=created_at.desc&limit=300').catch(()=>[]),
     !ON.checkins ? Promise.resolve([]) : sbFetch('/rest/v1/sl_help_wanted?select=*').catch(()=>[]),
+    isAdmin() ? Promise.resolve(null) : sbFetch('/rest/v1/sl_open_requests?select=*&order=created_at').catch(()=>null),
   ]);
   const fixC = rows => (rows||[]).map(r => r && r.course ? { ...r, course: canon(r.course) } : r);
   classes=fixC(classes); tcourses=fixC(tcourses); reqs=fixC(reqs); events=fixC(events); tutors=fixC(tutors); posts=fixC(posts); myGrades=fixC(myGrades); materials=fixC(materials); roster=fixC(roster); allReqs=fixC(allReqs);
@@ -4680,6 +4777,8 @@ async function loadData(){
   S.groupMembers = groupMembers||[];
   S.ratings = fixC(ratings||[]);
   S.checkins = fixC(checkins||[]).map(x=>({ ...x, help_courses:(x.help_courses||[]).map(canon) }));
+  S.openReady = Array.isArray(openReqs);      // null means the table isn't there yet
+  S.openReqs = fixC(openReqs||[]);
   S.helpWanted = fixC(helpWanted||[]);
   S.reports = reports||[];
   S.allGrades = fixC(allGrades||[]);
